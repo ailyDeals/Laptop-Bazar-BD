@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Laptop Bazar BD  বাংলাদেশের বিশ্বস্ত ল্যাপটপ ও টেক মার্কেটপ্লেস</title>
+  <title>Laptop Bazar BD | বাংলাদেশের বিশ্বস্ত ল্যাপটপ ও টেক মার্কেটপ্লেস</title>
   <meta name="description" content="Laptop Bazar BD - নতুন, ব্যবহৃত ও রিফার্বিশড ল্যাপটপ, কম্পিউটার, মোবাইল, এক্সেসরিজ কিনুন সেরা দামে। ১৩% অ্যাডভান্স, ফুল অ্যাডভান্স বা ক্যাশ অন ডেলিভারি সুবিধা।" />
   <meta name="keywords" content="Laptop Bazar BD, Laptop Price in Bangladesh, Used Business Laptop Dhaka, HP EliteBook, Lenovo ThinkPad, MacBook Air BD" />
   <meta property="og:type" content="website" />
@@ -352,7 +352,10 @@
           <p id="ai-agent-subtitle" class="text-[11px] text-emerald-100 truncate">আপনার ব্যক্তিগত শপিং পরামর্শক • অনলাইন</p>
         </div>
       </div>
-      <button type="button" onclick="toggleAssistant(false)" class="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center shrink-0">✕</button>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" onclick="resetAssistantChat()" title="নতুন চ্যাট" class="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center text-sm">↻</button>
+        <button type="button" onclick="toggleAssistant(false)" title="বন্ধ করুন" class="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center">✕</button>
+      </div>
     </div>
     <div id="assistant-messages" class="flex-1 min-h-[250px] max-h-[380px] overflow-y-auto p-3 space-y-2.5 bg-slate-50 text-sm"></div>
     <div id="assistant-quick-bar" class="px-3 py-2 bg-white border-t border-slate-100 flex gap-1.5 overflow-x-auto no-scrollbar shrink-0">
@@ -3272,6 +3275,15 @@
       return `আসসালামু আলাইকুম! আমি <strong>${escapeHtml(agentName)}</strong>। ল্যাপটপ, কম্পিউটার, মোবাইল বা যেকোনো গ্যাজেট খুঁজতে বাজেট বলুন—আমি সেরা অফার, কুপন এবং মাত্র ১৩% অ্যাডভান্স বা COD-তে সরাসরি অর্ডার নিতে সাহায্য করবো!`;
     }
 
+    function resetAssistantChat() {
+      aiChatHistory.length = 0;
+      const box = document.getElementById('assistant-messages');
+      if (box) {
+        box.innerHTML = `<div class="mr-5 bg-white border border-slate-200 rounded-xl p-2.5 text-xs text-slate-800 leading-relaxed shadow-xs">${buildPersonalizedWelcome()}</div>`;
+      }
+      updateAssistantQuickChips(['৪৫ হাজারে ল্যাপটপ দেখাও', 'এখন কোন অফার আছে?', '১১৳ মিস্ট্রি বক্স কী?']);
+    }
+
     function toggleAssistant(force) {
       const cfg = getAiSalesConfig();
       if (cfg.enabled === false && force !== false) {
@@ -3472,6 +3484,206 @@
       }
     }
 
+    function normalizeBanglaDigits(str) {
+      const map = { '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9' };
+      return String(str || '').replace(/[০-৯]/g, d => map[d] || d);
+    }
+
+    function runLocalSalesmanEngine(text, matchedOrder, aiCfg, pc, mb, prof) {
+      const agentName = aiCfg.agentName || 'তানভীর';
+      const norm = normalizeBanglaDigits(text).toLowerCase();
+      const visible = getVisibleProducts();
+      const activeCoupons = state.coupons.filter(c => c.isActive !== false);
+      const bestCoupon = activeCoupons.slice().sort((a, b) => Number(b.value || 0) - Number(a.value || 0))[0] || null;
+      const advPct = Number(pc.advancePercent || 13);
+
+      // Parse budget (supports 45k, 45 হাজার, 45000, 45,000)
+      let budget = 0;
+      const kMatch = norm.match(/(\d+(?:\.\d+)?)\s*(?:k|হাজার)/i);
+      if (kMatch) {
+        budget = Math.round(parseFloat(kMatch[1]) * 1000);
+      } else {
+        const numMatches = norm.replace(/,/g, '').match(/\b\d{3,7}\b/g);
+        if (numMatches) {
+          const valid = numMatches.map(Number).filter(n => n >= 200 && n <= 1000000);
+          if (valid.length) budget = Math.max(...valid);
+        }
+      }
+
+      // 1. Live Order Tracking
+      if (matchedOrder) {
+        return {
+          reply: `আপনার অর্ডার (${matchedOrder.orderId || matchedOrder.id}) এখন "${matchedOrder.status || 'Processing'}" অবস্থায় আছে! মোট বিল ${formatBDT(matchedOrder.totalAmount || 0)}, বাকি COD ${formatBDT(matchedOrder.remainingAmount || 0)}। আর কোনো অর্ডার চেক করতে বা নতুন পণ্য নিতে চাইলে বলুন!`,
+          recommendedProductIds: [],
+          suggestedCouponCode: '',
+          quickReplies: ['সেরা অফারগুলো দেখাও', '১১৳ মিস্ট্রি বক্স কী?', 'নতুন ল্যাপটপ সাজেস্ট করো'],
+          openOrderFormForProductId: ''
+        };
+      }
+      if (/ট্র্যাক|track|কোথায়|কবে পাব|status/i.test(norm) && !/(lbb|mbx)-/i.test(norm)) {
+        return {
+          reply: `অর্ডার ট্র্যাক করতে আপনার অর্ডার আইডি (যেমন LBB-...) অথবা যে ১১ সংখ্যার মোবাইল নম্বর দিয়ে অর্ডার করেছেন সেটি এখানে লিখুন—আমি এখনই লাইভ স্ট্যাটাস বলে দিচ্ছি!`,
+          recommendedProductIds: [],
+          suggestedCouponCode: '',
+          quickReplies: ['১৩% অ্যাডভান্স ও ডেলিভারি নিয়ম', 'সেরা ডিল দেখাও'],
+          openOrderFormForProductId: ''
+        };
+      }
+
+      // 2. Mystery Box
+      if (/মিস্ট্রি|mystery|১১\s*টাকা|11\s*tk|11\s*বক্স|১১\s*বক্স|বক্স/i.test(norm)) {
+        const left = Math.max(0, Number(mb.totalBoxes || 500) - Number(mb.soldCount || 0));
+        return {
+          reply: mb.enabled !== false
+            ? `মাত্র ৳${mb.boxPrice || 11} দিয়েই জিতে নিতে পারেন ল্যাপটপ, এয়ারবাডস বা সারপ্রাইজ গ্যাজেট! স্টকে আর মাত্র ${left}টি বক্স বাকি—দেরি করলে মিস হয়ে যেতে পারে। উপরের "১১৳ বক্স" মেনুতে ক্লিক করে এখনই বুক করুন!`
+            : `১১ টাকার মিস্ট্রি বক্স ক্যাম্পেইনটি বর্তমানে বিরতিতে আছে, তবে আমাদের রেগুলার পণ্যে দারুণ ছাড় ও কুপন চালু আছে!`,
+          recommendedProductIds: visible.filter(p => p.isHot).slice(0, 2).map(p => p.id),
+          suggestedCouponCode: bestCoupon ? bestCoupon.code : '',
+          quickReplies: ['কম বাজেটে সেরা পণ্য দেখাও', 'অর্ডার করতে চাই'],
+          openOrderFormForProductId: ''
+        };
+      }
+
+      // 2.5 Showroom / Return / Exchange / Greeting
+      if (/শোরুম|দোকান|ঠিকানা|লোকেশন|showroom|address|location|কোথায় অবস্থিত/i.test(norm)) {
+        return {
+          reply: `আমাদের শোরুম: মাল্টিপ্ল্যান সেন্টার (লেভেল-৭), নিউ এলিফ্যান্ট রোড, ঢাকা। হটলাইন: ${state.settings.whatsappNumber || '01711-000000'}। সরাসরি এসে দেখে নিতে পারেন অথবা মাত্র ${advPct}% অ্যাডভান্সে সারাদেশে ৪৮-৭২ ঘণ্টায় হোম ডেলিভারি নিতে পারেন!`,
+          recommendedProductIds: visible.slice(0, 2).map(p => p.id),
+          suggestedCouponCode: '',
+          quickReplies: ['সেরা ল্যাপটপ দেখাও', '১৩% অ্যাডভান্স ও COD নিয়ম'],
+          openOrderFormForProductId: ''
+        };
+      }
+      if (/^(hi|hello|hey|salam|assalamu|হ্যালো|হাই|সালাম|আসসালামু|কেমন আছ)/i.test(norm) && norm.length <= 32) {
+        const curName = curProd ? curProd.name : (cartProd ? cartProd.name : '');
+        return {
+          reply: curName
+            ? `ওয়ালাইকুম আসসালাম! আমি ${agentName} বলছি। দেখলাম আপনি "${curName}" পছন্দ করেছেন—এই মডেলটি সম্পর্কে যেকোনো প্রশ্ন করতে পারেন, অথবা চাইলে এখনই অর্ডার বুক করে দিতে পারি!`
+            : `ওয়ালাইকুম আসসালাম! আমি ${agentName}। আপনার বাজেট বা কোন ধরনের পণ্য খুঁজছেন বলুন—আমি সব ক্যাটাগরি থেকে সেরা ডিল ও স্পেশাল কুপন বের করে দিচ্ছি!`,
+          recommendedProductIds: curProd ? [curProd.id] : [],
+          suggestedCouponCode: bestCoupon ? bestCoupon.code : '',
+          quickReplies: ['৪৫ হাজারে সেরা ল্যাপটপ', 'এখন কোন অফার ও কুপন আছে?', '১১৳ মিস্ট্রি বক্স কী?'],
+          openOrderFormForProductId: ''
+        };
+      }
+
+      // 3. Delivery / Payment / Warranty
+      if (/ডেলিভারি|অ্যাডভান্স|১৩%|cod|ক্যাশ অন|বিকাশ|নগদ|রকেট|ওয়ারেন্টি|গ্যারান্টি|delivery|payment|warranty/i.test(norm)) {
+        const inside = state.settings.insideDhakaCharge ?? 80;
+        const outside = state.settings.outsideDhakaCharge ?? 150;
+        return {
+          reply: `আমাদের সব পণ্য ৩২-পয়েন্ট QC টেস্টেড ও ${advPct}% অ্যাডভান্স বা ক্যাশ অন ডেলিভারিতে অর্ডার করা যায় (ঢাকায় ৳${inside}, ঢাকার বাইরে ৳${outside})। থাকছে ১৫ দিনের রিপ্লেসমেন্ট ও সার্ভিস ওয়ারেন্টি! পছন্দ হলে নিচের যেকোনো কার্ডে "⚡ এখনি অর্ডার" চাপলেই এখনই বুকিং হয়ে যাবে।`,
+          recommendedProductIds: visible.slice(0, 2).map(p => p.id),
+          suggestedCouponCode: bestCoupon ? bestCoupon.code : '',
+          quickReplies: ['বাজেট অনুযায়ী সাজেস্ট করো', 'এখন কী কী কুপন চালু আছে?'],
+          openOrderFormForProductId: ''
+        };
+      }
+
+      // Match category & keywords
+      const catRules = [
+        { slug: 'Laptop', rx: /ল্যাপটপ|laptop|macbook|thinkpad|elitebook|probook|latitude|notebook|vivobook|ideapad/i },
+        { slug: 'Computer', rx: /কম্পিউটার|ডেস্কটপ|computer|desktop|pc|পিসি|монитор|monitor/i },
+        { slug: 'Mobile', rx: /মোবাইল|ফোন|স্মার্টফোন|mobile|phone|iphone|samsung|redmi|xiaomi/i },
+        { slug: 'Accessories', rx: /এক্সেসরিজ|accessories|কিবোর্ড|মাউস|হেডফোন|ইয়ারবাড|স্পিকার|চার্জার|ব্যাগ|mouse|keyboard|headphone|earbuds|ssd|ram/i },
+        { slug: 'Security', rx: /সিকিউরিটি|ক্যামেরা|সিসিটিভি|security|cctv|camera|router/i },
+        { slug: 'Electronics', rx: /ইলেকট্রনিক্স|electronics|গ্যাজেট|gadget|smartwatch|watch|tv|টিভি/i },
+        { slug: 'Household', rx: /ঘর|হোম|কিচেন|household|home|fan|ফ্যান|blender|iron/i },
+        { slug: 'Car & Bike', rx: /গাড়ি|বাইক|মোটরসাইকেল|car|bike|helmet|হেলমেট/i }
+      ];
+      let matchedCat = '';
+      for (const r of catRules) {
+        if (r.rx.test(norm)) { matchedCat = r.slug; break; }
+      }
+
+      // Score products across entire catalog
+      const tokens = norm.split(/\s+/).filter(w => w.length >= 2 && !['চাই', 'আছে', 'দাম', 'কত', 'সেরা', 'ভালো', 'দেখাও', 'একটা', 'নিব', 'কিনব'].includes(w));
+      const curProd = state.route === 'product' && state.routeParams.id ? visible.find(p => p.id === state.routeParams.id) : null;
+      const cartProd = state.cart.length ? visible.find(p => p.id === state.cart[0].id) : null;
+      const favCat = matchedCat || (prof.viewedCategories && prof.viewedCategories[0]) || (curProd && curProd.category) || '';
+
+      const scored = visible.map(p => {
+        let score = 0;
+        const hay = `${p.name} ${p.brand} ${p.category} ${p.shortDesc || ''} ${JSON.stringify(p.specs || {})}`.toLowerCase();
+        if (matchedCat && p.category === matchedCat) score += 25;
+        else if (!matchedCat && favCat && p.category === favCat) score += 8;
+        tokens.forEach(tk => { if (hay.includes(tk)) score += 12; });
+        if (budget > 0) {
+          if (p.price <= budget * 1.1) score += 20 - Math.abs(budget - p.price) / Math.max(budget, 1) * 10;
+          else score -= 15;
+        }
+        if (p.isHot) score += 4;
+        if (p.isPopular) score += 3;
+        if (p.oldPrice && p.oldPrice > p.price) score += 3;
+        if (Number(p.stock || 0) <= 0) score -= 50;
+        return { p, score };
+      }).sort((a, b) => b.score - a.score);
+
+      const picks = scored.slice(0, 3).map(x => x.p);
+      const top = picks[0] || curProd || cartProd || visible[0];
+
+      // 3.5 Product Comparison
+      if (/তুলনা|পার্থক্য|কোনটা ভালো|কোনটি ভালো|compare|vs|better/i.test(norm) && picks.length >= 2) {
+        const [a, b] = picks;
+        const winner = (a.oldPrice - a.price) >= (b.oldPrice - b.price) ? a : b;
+        return {
+          reply: `তুলনা করলে "${a.name}" (${formatBDT(a.price)}) এবং "${b.name}" (${formatBDT(b.price)}) দুটোই দারুণ! তবে ভ্যালু ও সাশ্রয়ের দিক থেকে "${winner.name}" আপনার জন্য সেরা পছন্দ হতে পারে—স্টকে থাকতেই "⚡ এখনি অর্ডার" চেপে বুক করে নিন!`,
+          recommendedProductIds: [a.id, b.id],
+          suggestedCouponCode: (aiCfg.autoSuggestCoupon !== false && bestCoupon) ? bestCoupon.code : '',
+          quickReplies: ['এখনি অর্ডার করতে চাই', 'আরও মডেল দেখাও'],
+          openOrderFormForProductId: ''
+        };
+      }
+
+      // 4. Direct Order Intent
+      if (/অর্ডার|কিনব|নিব|বুক কর|order|buy|confirm/i.test(norm) && top && aiCfg.allowInChatOrder !== false) {
+        return {
+          reply: `দারুণ সিদ্ধান্ত! "${top.name}" এখন ${formatBDT(top.price)}-এ পাচ্ছেন${top.stock <= 5 ? ` (স্টকে মাত্র ${top.stock}টি বাকি!)` : ''}। নিচের ফর্মে আপনার নাম, মোবাইল ও ঠিকানা দিলেই এখনই অর্ডার কনফার্ম হয়ে যাবে!`,
+          recommendedProductIds: [top.id],
+          suggestedCouponCode: (aiCfg.autoSuggestCoupon !== false && bestCoupon && top.price >= Number(bestCoupon.minOrderAmount || 0)) ? bestCoupon.code : '',
+          quickReplies: ['১৩% অ্যাডভান্স কীভাবে করবো?', 'অন্য মডেল দেখাও'],
+          openOrderFormForProductId: top.id
+        };
+      }
+
+      // 5. Coupon / Discount / Price Focus
+      if (/কুপন|অফার|ডিসকাউন্ট|ছাড়|কমান|সস্তা|কম দাম|coupon|discount|offer/i.test(norm)) {
+        const cpnMsg = bestCoupon ? `এখন "${bestCoupon.code}" কুপনে ফ্ল্যাট ৳${bestCoupon.value} ছাড় চলছে!` : 'এখন প্রোডাক্টগুলোতে স্পেশাল ডিসকাউন্ট চলছে!';
+        return {
+          reply: `${cpnMsg} সাথে মাত্র ${advPct}% অ্যাডভান্স ও ১৫ দিনের রিপ্লেসমেন্ট ওয়ারেন্টি তো থাকছেই। নিচের ডিলগুলো দেখুন—কোনোটি পছন্দ হলে "⚡ এখনি অর্ডার" বাটনে ক্লিক করুন!`,
+          recommendedProductIds: picks.map(x => x.id),
+          suggestedCouponCode: bestCoupon ? bestCoupon.code : '',
+          quickReplies: ['এখনি অর্ডার করতে চাই', 'আমার বাজেট ৪০ হাজার'],
+          openOrderFormForProductId: ''
+        };
+      }
+
+      // 6. Smart Personalized Product Pitch
+      if (top) {
+        const saveAmt = top.oldPrice && top.oldPrice > top.price ? (top.oldPrice - top.price) : 0;
+        const lowStockNote = Number(top.stock || 0) > 0 && Number(top.stock || 0) <= 5 ? ` (সতর্কতা: মাত্র ${top.stock} পিস স্টকে বাকি!)` : '';
+        const saveNote = saveAmt > 0 ? ` — এতে আপনার ৳${saveAmt.toLocaleString('en-US')} সাশ্রয় হচ্ছে!` : '!';
+        const budgetNote = budget > 0 ? `আপনার ৳${budget.toLocaleString('en-US')} বাজেটের মধ্যে ` : (favCat && !matchedCat ? `আপনার পছন্দের ${favCat} ক্যাটাগরি থেকে ` : '');
+        const cpnCode = (aiCfg.autoSuggestCoupon !== false && bestCoupon && top.price >= Number(bestCoupon.minOrderAmount || 0)) ? bestCoupon.code : '';
+        const cpnNote = cpnCode ? ` সাথে "${cpnCode}" কুপন অ্যাপ্লাই করলে আরও ৳${bestCoupon.value} ছাড় পাবেন।` : '';
+        return {
+          reply: `${budgetNote}সেরা পছন্দ হবে "${top.name}" (মাত্র ${formatBDT(top.price)})${saveNote}${lowStockNote} ৩২-পয়েন্ট QC টেস্টেড ও ${advPct}% অ্যাডভান্স/COD সুবিধাসহ পাচ্ছেন।${cpnNote} চাইলে "⚡ এখনি অর্ডার" চেপে এখনই বুক করে ফেলুন!`,
+          recommendedProductIds: picks.map(x => x.id),
+          suggestedCouponCode: cpnCode,
+          quickReplies: ['এটি অর্ডার করতে চাই', 'আরও কম দামে দেখাও', '১৩% অ্যাডভান্স ও COD নিয়ম'],
+          openOrderFormForProductId: ''
+        };
+      }
+
+      return {
+        reply: `আসসালামু আলাইকুম! আমি ${agentName}। আপনার বাজেট বা কোন ক্যাটাগরির প্রোডাক্ট খুঁজছেন বলুন—আমি সেরা ডিল ও ডিসকাউন্ট খুঁজে দিচ্ছি!`,
+        recommendedProductIds: [],
+        suggestedCouponCode: bestCoupon ? bestCoupon.code : '',
+        quickReplies: ['৪৫ হাজারে ল্যাপটপ দেখাও', 'এখন কোন অফার আছে?', '১১৳ মিস্ট্রি বক্স কী?'],
+        openOrderFormForProductId: ''
+      };
+    }
+
     async function handleAssistantSubmit(e) {
       e.preventDefault();
       const inp = document.getElementById('assistant-input');
@@ -3541,33 +3753,36 @@
       const aiEndpoint = apiBase ? `${apiBase}/api/ai-sales` : '/api/ai-sales';
 
       try {
-        const res = await fetch(aiEndpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const rawBody = await res.text();
-        document.getElementById(typingId)?.remove();
+        let data = null;
+        if (window.location.protocol === 'file:' && !apiBase) {
+          data = runLocalSalesmanEngine(text, matchedOrder, aiCfg, pc, mb, prof);
+          document.getElementById(typingId)?.remove();
+        } else {
+          const res = await fetch(aiEndpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const rawBody = await res.text();
+          document.getElementById(typingId)?.remove();
 
-        if (rawBody.trim().startsWith('<')) {
-          box.innerHTML += `<div class="mr-5 bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-xs text-amber-900 leading-relaxed">AI ব্যাকএন্ড সার্ভার (<span class="font-mono">/api/ai-sales</span>) এই লিংকে চালু নেই (HTML পেজ রিটার্ন এসেছে)।<br/>১. লাইভ অ্যাপ বা পাবলিশড/শেয়ার্ড অ্যাপ আপডেট করে সেখান থেকে খুলুন, অথবা<br/>২. আলাদা হোস্টিংয়ে চালালে অ্যাডমিন প্যানেলের <strong>AI সেলসম্যান</strong> ট্যাবে সার্ভারের পূর্ণ URL দিন।</div>`;
-          box.scrollTop = box.scrollHeight;
-          return;
-        }
-
-        let data = {};
-        try {
-          data = JSON.parse(rawBody || '{}');
-        } catch {
-          box.innerHTML += `<div class="mr-5 bg-red-50 border border-red-200 rounded-xl p-2.5 text-xs text-red-700">AI সার্ভার থেকে সঠিক ডেটা পাওয়া যায়নি (${escapeHtml(res.statusText || 'Invalid JSON')})।</div>`;
-          box.scrollTop = box.scrollHeight;
-          return;
-        }
-
-        if (!res.ok) {
-          box.innerHTML += `<div class="mr-5 bg-red-50 border border-red-200 rounded-xl p-2.5 text-xs text-red-700">${escapeHtml(data.error || 'AI সার্ভার থেকে উত্তর পাওয়া যায়নি।')}</div>`;
-          box.scrollTop = box.scrollHeight;
-          return;
+          // Static host (e.g. GitHub Pages / Firebase Hosting) returns HTML 404/405 instead of /api/ai-sales JSON
+          if (rawBody.trim().startsWith('<') || ((res.status === 404 || res.status === 405) && !rawBody.trim().startsWith('{'))) {
+            data = runLocalSalesmanEngine(text, matchedOrder, aiCfg, pc, mb, prof);
+          } else {
+            try {
+              data = JSON.parse(rawBody || '{}');
+            } catch {
+              box.innerHTML += `<div class="mr-5 bg-red-50 border border-red-200 rounded-xl p-2.5 text-xs text-red-700">AI সার্ভার থেকে সঠিক ডেটা পাওয়া যায়নি (${escapeHtml(res.statusText || 'Invalid JSON')})।</div>`;
+              box.scrollTop = box.scrollHeight;
+              return;
+            }
+            if (!res.ok) {
+              box.innerHTML += `<div class="mr-5 bg-red-50 border border-red-200 rounded-xl p-2.5 text-xs text-red-700">${escapeHtml(data.error || 'AI সার্ভার থেকে উত্তর পাওয়া যায়নি।')}</div>`;
+              box.scrollTop = box.scrollHeight;
+              return;
+            }
+          }
         }
 
         aiChatHistory.push({ role: 'user', text });
