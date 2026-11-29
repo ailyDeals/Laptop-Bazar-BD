@@ -623,7 +623,30 @@
         personalizeByBehavior: true,
         allowInChatOrder: true,
         autoSuggestCoupon: true,
-        apiBaseUrl: ''
+        apiBaseUrl: '',
+        apiEndpointPath: '/api/ai-sales',
+        provider: 'auto',
+        modelName: 'gemini-4-hydrogen',
+        temperature: 0.55,
+        maxTokens: 750,
+        timeoutMs: 20000,
+        languageStyle: 'bangla_english_mix',
+        replyLength: 'concise',
+        friendlyLevel: 'high',
+        salesAggressiveness: 'consultative',
+        recommendationLimit: 3,
+        followUpBehavior: 'single_question',
+        customInstructions: '',
+        knowledgeBase: {
+          storeInfo: 'Laptop Bazar BD — মাল্টিপ্ল্যান সেন্টার (লেভেল-৭), নিউ এলিফ্যান্ট রোড, ঢাকা।',
+          deliveryPolicy: 'ঢাকার ভেতরে ৪৮ ঘণ্টায় (৳৮০), সারাদেশে ৪৮-৭২ ঘণ্টায় হোম ডেলিভারি (৳১৫০)।',
+          returnPolicy: '১৫ দিনের রিপ্লেসমেন্ট সুবিধা যদি কোনো হার্ডওয়্যার ত্রুটি পাওয়া যায়।',
+          warrantyPolicy: 'ব্যবহৃত ল্যাপটপে ১৫ দিনের রিপ্লেসমেন্ট ও ১ বছরের সার্ভিস ওয়ারেন্টি; নতুন পণ্যে অফিশিয়াল ওয়ারেন্টি।',
+          paymentPolicy: 'সিস্টেমে নির্ধারিত অ্যাডভান্স (%) দিয়ে বাকি টাকা হাতে পেয়ে ক্যাশ অন ডেলিভারি (COD) অথবা ফুল অ্যাডভান্স।',
+          faqs: 'হাতে পেয়ে চেক করে নেওয়া যাবে? জি, ডেলিভারির সময় কুরিয়ারের সামনেই বক্স ও প্রোডাক্ট চেক করে নিতে পারবেন।',
+          specialOffers: 'কুপন কোড ও ১১৳ মিস্ট্রি বক্স অফার চালু থাকলে ক্রেতাকে জানাবে।',
+          sellingInstructions: 'ক্রেতার বাজেট ও কাজের ধরন বুঝে সর্বোচ্চ ৩টি আসল প্রোডাক্ট সাজেস্ট করবে।'
+        }
       }
     };
 
@@ -822,7 +845,12 @@
         aiSalesConfig: {
           ...(DEFAULT_SETTINGS.aiSalesConfig || {}),
           ...(b.aiSalesConfig || {}),
-          ...(p.aiSalesConfig || {})
+          ...(p.aiSalesConfig || {}),
+          knowledgeBase: {
+            ...((DEFAULT_SETTINGS.aiSalesConfig && DEFAULT_SETTINGS.aiSalesConfig.knowledgeBase) || {}),
+            ...((b.aiSalesConfig && b.aiSalesConfig.knowledgeBase) || {}),
+            ...((p.aiSalesConfig && p.aiSalesConfig.knowledgeBase) || {})
+          }
         }
       };
     }
@@ -3249,11 +3277,68 @@
     function getAiSalesConfig() {
       const base = (DEFAULT_SETTINGS && DEFAULT_SETTINGS.aiSalesConfig) || {};
       const cur = (state.settings && state.settings.aiSalesConfig) || {};
-      return { ...base, ...cur };
+      return {
+        ...base,
+        ...cur,
+        knowledgeBase: {
+          ...(base.knowledgeBase || {}),
+          ...(cur.knowledgeBase || {})
+        }
+      };
     }
 
     const aiChatHistory = [];
     let aiChatInitialized = false;
+    let aiConversationMemory = {
+      budget: 0,
+      category: '',
+      useCase: '',
+      conditionPref: '',
+      brandPref: '',
+      lastRecommendedIds: []
+    };
+
+    function getAiVisitorId() {
+      try {
+        let vid = localStorage.getItem('lbb_ai_visitor_id');
+        if (!vid) {
+          vid = 'v-' + Date.now().toString(36) + '-' + Math.random().toString(16).slice(2, 8);
+          localStorage.setItem('lbb_ai_visitor_id', vid);
+        }
+        return vid;
+      } catch (_) {
+        return 'v-guest';
+      }
+    }
+
+    function trackAiEvent(type, details = {}) {
+      try {
+        const now = Date.now();
+        const ev = {
+          id: 'aie-' + now + '-' + Math.random().toString(16).slice(2, 7),
+          type,
+          visitorId: getAiVisitorId(),
+          createdAt: now,
+          updatedAt: now,
+          ...details
+        };
+        let list = [];
+        try {
+          const parsed = JSON.parse(localStorage.getItem('lbb_ai_analytics_v1') || '[]');
+          if (Array.isArray(parsed)) list = parsed;
+        } catch (_) {}
+        const nextList = [ev, ...list].slice(0, 400);
+        localStorage.setItem('lbb_ai_analytics_v1', JSON.stringify(nextList));
+        const db = readSandboxDb();
+        db.aiAnalytics = [ev, ...((Array.isArray(db.aiAnalytics) ? db.aiAnalytics : []))].slice(0, 400);
+        writeSandboxDb(db, true);
+        if (DataService && typeof DataService.tryCloudWrite === 'function' && typeof fbDb !== 'undefined' && fbDb) {
+          DataService.tryCloudWrite(async () => {
+            await fbDb.collection('aiAnalytics').doc(ev.id).set(ev);
+          });
+        }
+      } catch (_) {}
+    }
 
     function buildPersonalizedWelcome() {
       const cfg = getAiSalesConfig();
@@ -3264,33 +3349,35 @@
       const lastViewed = !curProd && prof.viewedNames && prof.viewedNames[0] ? prof.viewedNames[0] : '';
 
       if (curProd) {
-        return `আসসালামু আলাইকুম! আমি <strong>${escapeHtml(agentName)}</strong>। দেখলাম আপনি <strong>${escapeHtml(curProd.name)}</strong> দেখছেন (মাত্র ${formatBDT(curProd.price)}!) — এই মডেলটির স্টক ও ১৩% বুকিং অফার নিয়ে কোনো প্রশ্ন থাকলে বলুন, চাইলে আমি এখান থেকেই অর্ডার করে দিতে পারি।`;
+        return `আসসালামু আলাইকুম ভাই! 😊 আমি <strong>${escapeHtml(agentName)}</strong>। দেখলাম আপনি <strong>${escapeHtml(curProd.name)}</strong> দেখছেন (${formatBDT(curProd.price)})। এই মডেলটির পারফরম্যান্স, ওয়ারেন্টি বা ১৩% অ্যাডভান্স/COD নিয়ে কিছু জানতে চাইলে নির্দ্বিধায় বলুন।`;
       }
       if (cartItem) {
-        return `আসসালামু আলাইকুম! আমি <strong>${escapeHtml(agentName)}</strong>। আপনার কার্টে থাকা <strong>${escapeHtml(cartItem.name)}</strong>-এর স্টক সীমিত আছে—চাইলে আমি স্পেশাল ডিসকাউন্ট বা সরাসরি এখান থেকেই অর্ডার কনফার্ম করে দিতে পারি!`;
+        return `আসসালামু আলাইকুম ভাই! 😊 আমি <strong>${escapeHtml(agentName)}</strong>। আপনার কার্টে থাকা <strong>${escapeHtml(cartItem.name)}</strong> নিয়ে কোনো প্রশ্ন থাকলে বা দ্রুত অর্ডার করতে চাইলে বলুন, আমি সাহায্য করছি।`;
       }
       if (lastViewed) {
-        return `আসসালামু আলাইকুম! আমি <strong>${escapeHtml(agentName)}</strong>, আপনার ব্যক্তিগত শপিং পরামর্শক। দেখলাম আপনি <strong>${escapeHtml(lastViewed)}</strong> দেখছিলেন—আপনার বাজেট বা প্রয়োজন বলুন, আমি সেরা ডিলটি খুঁজে দিচ্ছি!`;
+        return `আসসালামু আলাইকুম ভাই! 😊 আমি <strong>${escapeHtml(agentName)}</strong>। আপনি <strong>${escapeHtml(lastViewed)}</strong> দেখছিলেন—আপনার বাজেট বা প্রয়োজন বললে সেরা অপশনগুলো সাজিয়ে দিতে পারি।`;
       }
-      return `আসসালামু আলাইকুম! আমি <strong>${escapeHtml(agentName)}</strong>। ল্যাপটপ, কম্পিউটার, মোবাইল বা যেকোনো গ্যাজেট খুঁজতে বাজেট বলুন—আমি সেরা অফার, কুপন এবং মাত্র ১৩% অ্যাডভান্স বা COD-তে সরাসরি অর্ডার নিতে সাহায্য করবো!`;
+      return `আসসালামু আলাইকুম ভাই! 😊 আমি <strong>${escapeHtml(agentName)}</strong> (${escapeHtml(cfg.agentRole || 'শপিং কনসালট্যান্ট')})। কী ধরনের পণ্য খুঁজছেন বা আপনার বাজেট কত জানালে আমি সবচেয়ে মানানসই অপশন সাজেস্ট করবো!`;
     }
 
     function resetAssistantChat() {
       aiChatHistory.length = 0;
+      aiConversationMemory = { budget: 0, category: '', useCase: '', conditionPref: '', brandPref: '', lastRecommendedIds: [] };
       const box = document.getElementById('assistant-messages');
       if (box) {
         box.innerHTML = `<div class="mr-5 bg-white border border-slate-200 rounded-xl p-2.5 text-xs text-slate-800 leading-relaxed shadow-xs">${buildPersonalizedWelcome()}</div>`;
       }
-      updateAssistantQuickChips(['৪৫ হাজারে ল্যাপটপ দেখাও', 'এখন কোন অফার আছে?', '১১৳ মিস্ট্রি বক্স কী?']);
+      updateAssistantQuickChips(['৪৫ হাজারে ল্যাপটপ দেখাও', 'এখন কোন অফার আছে?', '১৩% অ্যাডভান্স নিয়ম কী?']);
     }
 
     function toggleAssistant(force) {
       const cfg = getAiSalesConfig();
+      const p = document.getElementById('assistant-popup');
       if (cfg.enabled === false && force !== false) {
+        if (p) p.classList.add('hidden');
         showToast('শপিং অ্যাসিস্ট্যান্ট বর্তমানে বন্ধ রয়েছে।', 'info');
         return;
       }
-      const p = document.getElementById('assistant-popup');
       const willOpen = typeof force === 'boolean' ? force : p.classList.contains('hidden');
       p.classList.toggle('hidden', !willOpen);
       if (willOpen && !aiChatInitialized) {
@@ -3323,6 +3410,14 @@
       ).join('');
     }
 
+    function getInChatSelectedVariant(p, form) {
+      const variants = Array.isArray(p.variants) ? p.variants : [];
+      if (!variants.length) return null;
+      const selEl = form ? form.querySelector('[name="variantId"]') : null;
+      const vid = selEl ? selEl.value : '';
+      return variants.find(v => v.id === vid) || variants.find(v => Number(v.stock || 0) > 0) || variants[0];
+    }
+
     function openInChatOrderBox(productId, hint = {}) {
       const p = state.products.find(x => x.id === productId) || getVisibleProducts()[0];
       if (!p) return;
@@ -3335,6 +3430,14 @@
       const defaultName = hint.customerName || (state.currentUser && state.currentUser.name) || '';
       const defaultPhone = hint.phone || state.historyLookupPhone || (state.currentUser && state.currentUser.phone) || '';
       const defaultAddr = hint.address || '';
+      const variants = Array.isArray(p.variants) ? p.variants : [];
+      const initialVariant = variants.length
+        ? (variants.find(v => v.id === hint.variantId) || variants.find(v => Number(v.stock || 0) > 0) || variants[0])
+        : null;
+      const unitPrice = Number((initialVariant && initialVariant.price) || p.price || 0);
+      const availStock = initialVariant ? Number(initialVariant.stock || 0) : Number(p.stock || 0);
+      const maxQty = Math.max(1, availStock || 1);
+      const initQty = Math.max(1, Math.min(maxQty, Number(hint.qty || 1)));
       const formId = 'ai-ord-' + Date.now();
       const defaultMode = rule.allowAdvanceCod ? 'advance_cod' : (rule.allowFullCod ? 'full_cod' : 'full_advance');
       const bkashNo = (pc.methods.bKash && pc.methods.bKash.account) || state.settings.bkashNumber || '01711-000000';
@@ -3346,26 +3449,38 @@
       card.innerHTML = `
         <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
           <div class="min-w-0">
-            <p class="font-bold text-[#0E9A4D]">⚡ সরাসরি দ্রুত অর্ডার ফর্ম</p>
-            <p class="text-[11px] font-semibold text-slate-800 truncate">${escapeHtml(p.name)} — ${formatBDT(p.price)}</p>
+            <p class="font-bold text-[#0E9A4D]">⚡ ইন-চ্যাট দ্রুত অর্ডার ফর্ম</p>
+            <p class="text-[11px] font-semibold text-slate-800 truncate">${escapeHtml(p.name)} — <span data-unit-price>${formatBDT(unitPrice)}</span></p>
           </div>
           <button type="button" onclick="this.closest('.border-2').remove()" class="text-slate-400 hover:text-slate-700 px-1">✕</button>
         </div>
+        ${availStock <= 0 ? `<div class="p-2 rounded-lg bg-red-50 border border-red-200 text-red-700 font-semibold text-[11px]">দুঃখিত ভাই, এই প্রোডাক্ট/ভ্যারিয়েন্টটি বর্তমানে স্টক আউট রয়েছে।</div>` : ''}
         <form id="${formId}" onsubmit="submitInChatOrder(event, '${escapeHtml(p.id)}')" class="space-y-2">
+          ${variants.length ? `
+          <div class="grid grid-cols-3 gap-1.5">
+            <select name="variantId" onchange="updateInChatOrderSummary('${formId}', '${escapeHtml(p.id)}')" class="col-span-2 h-8 px-2 rounded-lg border border-slate-300 bg-white text-[11px]">
+              ${variants.map(v => `<option value="${escapeHtml(v.id)}" ${initialVariant && v.id === initialVariant.id ? 'selected' : ''} ${Number(v.stock || 0) <= 0 ? 'disabled' : ''}>${escapeHtml(v.label)} (${formatBDT(v.price)} · ${Number(v.stock || 0) > 0 ? v.stock + 'টি' : 'স্টক শেষ'})</option>`).join('')}
+            </select>
+            <input name="qty" type="number" min="1" max="${maxQty}" value="${initQty}" onchange="updateInChatOrderSummary('${formId}', '${escapeHtml(p.id)}')" oninput="updateInChatOrderSummary('${formId}', '${escapeHtml(p.id)}')" placeholder="Qty" class="h-8 px-2 rounded-lg border border-slate-300 text-xs font-mono text-center" title="পরিমাণ" />
+          </div>` : `
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] text-slate-600 font-medium">পরিমাণ (স্টকে: ${availStock}টি):</span>
+            <input name="qty" type="number" min="1" max="${maxQty}" value="${initQty}" onchange="updateInChatOrderSummary('${formId}', '${escapeHtml(p.id)}')" oninput="updateInChatOrderSummary('${formId}', '${escapeHtml(p.id)}')" class="w-20 h-8 px-2 rounded-lg border border-slate-300 text-xs font-mono text-center" />
+          </div>`}
           <input name="name" required value="${escapeHtml(defaultName)}" placeholder="আপনার পূর্ণ নাম *" class="w-full h-8 px-2.5 rounded-lg border border-slate-300 text-xs" />
           <input name="phone" required value="${escapeHtml(defaultPhone)}" placeholder="মোবাইল নম্বর (01XXXXXXXXX) *" class="w-full h-8 px-2.5 rounded-lg border border-slate-300 text-xs font-mono" />
           <div class="grid grid-cols-2 gap-1.5">
-            <select name="zone" onchange="updateInChatOrderSummary('${formId}', ${Number(p.price || 0)}, ${rule.advancePercent}, ${insideDhaka}, ${outsideDhaka})" class="h-8 px-2 rounded-lg border border-slate-300 bg-white text-[11px]">
+            <select name="zone" onchange="updateInChatOrderSummary('${formId}', '${escapeHtml(p.id)}')" class="h-8 px-2 rounded-lg border border-slate-300 bg-white text-[11px]">
               <option value="Dhaka">ঢাকার ভেতরে (+৳${insideDhaka})</option>
               <option value="Outside Dhaka" ${String(hint.deliveryZone || '').toLowerCase().includes('out') ? 'selected' : ''}>ঢাকার বাইরে (+৳${outsideDhaka})</option>
             </select>
-            <select name="payMode" onchange="updateInChatOrderSummary('${formId}', ${Number(p.price || 0)}, ${rule.advancePercent}, ${insideDhaka}, ${outsideDhaka})" class="h-8 px-2 rounded-lg border border-slate-300 bg-white text-[11px]">
+            <select name="payMode" onchange="updateInChatOrderSummary('${formId}', '${escapeHtml(p.id)}')" class="h-8 px-2 rounded-lg border border-slate-300 bg-white text-[11px]">
               ${rule.allowAdvanceCod ? `<option value="advance_cod" ${defaultMode === 'advance_cod' ? 'selected' : ''}>${rule.advancePercent}% অ্যাডভান্স + COD</option>` : ''}
               ${rule.allowFullAdvance ? `<option value="full_advance">১০০% ফুল অ্যাডভান্স</option>` : ''}
               ${rule.allowFullCod ? `<option value="full_cod" ${defaultMode === 'full_cod' ? 'selected' : ''}>সম্পূর্ণ Cash on Delivery</option>` : ''}
             </select>
           </div>
-          <input name="address" required value="${escapeHtml(defaultAddr)}" placeholder="বিস্তারিত ডেলিভারি ঠিকানা *" class="w-full h-8 px-2.5 rounded-lg border border-slate-300 text-xs" />
+          <input name="address" required value="${escapeHtml(defaultAddr)}" placeholder="বিস্তারিত ডেলিভারি ঠিকানা (বাসা/রোড/এলাকা) *" class="w-full h-8 px-2.5 rounded-lg border border-slate-300 text-xs" />
           <div data-adv-box class="${defaultMode === 'full_cod' ? 'hidden' : ''} p-2 rounded-lg bg-emerald-50 border border-emerald-200 space-y-1.5">
             <p class="text-[10px] font-semibold text-slate-700 leading-snug">bKash: <strong class="font-mono">${escapeHtml(bkashNo)}</strong> · Nagad: <strong class="font-mono">${escapeHtml(nagadNo)}</strong> · Rocket: <strong class="font-mono">${escapeHtml(rocketNo)}</strong></p>
             <div class="grid grid-cols-2 gap-1.5">
@@ -3378,34 +3493,77 @@
             </div>
           </div>
           <p data-summary class="text-[11px] font-semibold text-slate-700 tabular-nums"></p>
-          <button type="submit" class="w-full h-9 rounded-lg bg-[#0E9A4D] hover:bg-[#0A7A3C] text-white font-bold text-xs">✓ অর্ডার কনফার্ম করুন</button>
+          <div data-confirm-box class="hidden p-2.5 rounded-lg bg-amber-50 border border-amber-300 space-y-1.5 text-[11px]"></div>
+          <button type="submit" data-submit-btn ${availStock <= 0 ? 'disabled' : ''} class="w-full h-9 rounded-lg ${availStock <= 0 ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-[#0E9A4D] hover:bg-[#0A7A3C] text-white'} font-bold text-xs">অর্ডার সারসংক্ষেপ দেখুন →</button>
         </form>
       `;
       box.appendChild(card);
-      updateInChatOrderSummary(formId, Number(p.price || 0), rule.advancePercent, insideDhaka, outsideDhaka);
+      updateInChatOrderSummary(formId, p.id);
       box.scrollTop = box.scrollHeight;
     }
 
-    function updateInChatOrderSummary(formId, price, advPct, insideFee, outsideFee) {
-      const form = document.getElementById(formId);
-      if (!form) return;
-      const zone = form.querySelector('[name="zone"]').value;
-      const mode = form.querySelector('[name="payMode"]').value;
+    function computeInChatOrderBreakdown(form, p) {
+      const rule = resolveProductPaymentRule(p);
+      const insideFee = Number(state.settings.insideDhakaCharge ?? 80);
+      const outsideFee = Number(state.settings.outsideDhakaCharge ?? 150);
+      const selVar = getInChatSelectedVariant(p, form);
+      const unitPrice = Number((selVar && selVar.price) || p.price || 0);
+      const availStock = selVar ? Number(selVar.stock || 0) : Number(p.stock || 0);
+      const qtyEl = form.querySelector('[name="qty"]');
+      let qty = Math.max(1, parseInt((qtyEl && qtyEl.value) || '1', 10) || 1);
+      if (availStock > 0 && qty > availStock) qty = availStock;
+      const zone = (form.querySelector('[name="zone"]')?.value) || 'Dhaka';
+      const mode = (form.querySelector('[name="payMode"]')?.value) || 'advance_cod';
       const delFee = zone === 'Dhaka' ? insideFee : outsideFee;
-      const disc = state.appliedCoupon ? Math.min(price, Number(state.appliedCoupon.value || 0)) : 0;
-      const total = Math.max(0, price - disc + delFee);
+      const subtotal = unitPrice * qty;
+      const disc = state.appliedCoupon && subtotal >= Number(state.appliedCoupon.minOrderAmount || 0)
+        ? Math.min(subtotal, Number(state.appliedCoupon.value || 0))
+        : 0;
+      const total = Math.max(0, subtotal - disc + delFee);
       let advAmt = 0;
       if (mode === 'full_advance') advAmt = total;
-      else if (mode === 'advance_cod') advAmt = Math.round((Math.max(0, price - disc) * advPct) / 100) + delFee;
+      else if (mode === 'advance_cod') advAmt = Math.round((Math.max(0, subtotal - disc) * rule.advancePercent) / 100) + delFee;
       const codAmt = Math.max(0, total - advAmt);
+      return { rule, selVar, unitPrice, availStock, qty, zone, mode, delFee, subtotal, disc, total, advAmt, codAmt };
+    }
+
+    function updateInChatOrderSummary(formId, productId) {
+      const form = document.getElementById(formId);
+      const p = state.products.find(x => x.id === productId);
+      if (!form || !p) return;
+      const b = computeInChatOrderBreakdown(form, p);
+      const unitEl = form.closest('.border-2')?.querySelector('[data-unit-price]');
+      if (unitEl) unitEl.textContent = formatBDT(b.unitPrice);
+      const qtyEl = form.querySelector('[name="qty"]');
+      if (qtyEl && b.availStock > 0) {
+        qtyEl.max = String(b.availStock);
+        if (Number(qtyEl.value) > b.availStock) qtyEl.value = String(b.availStock);
+      }
       const advBox = form.querySelector('[data-adv-box]');
-      if (advBox) advBox.classList.toggle('hidden', mode === 'full_cod');
+      if (advBox) advBox.classList.toggle('hidden', b.mode === 'full_cod');
+      const confirmBox = form.querySelector('[data-confirm-box]');
+      if (confirmBox && !confirmBox.classList.contains('hidden')) {
+        confirmBox.classList.add('hidden');
+        delete form.dataset.previewReady;
+        const btn = form.querySelector('[data-submit-btn]');
+        if (btn) btn.textContent = 'অর্ডার সারসংক্ষেপ দেখুন →';
+      }
       const sumEl = form.querySelector('[data-summary]');
       if (sumEl) {
-        sumEl.textContent = mode === 'full_cod'
-          ? `মোট বিল: ${formatBDT(total)} (সম্পূর্ণ ডেলিভারিতে পরিশোধ)`
-          : `মোট: ${formatBDT(total)} · এখন: ${formatBDT(advAmt)} · হাতে পেয়ে COD: ${formatBDT(codAmt)}`;
+        sumEl.textContent = b.mode === 'full_cod'
+          ? `মোট বিল (${b.qty}টি): ${formatBDT(b.total)} (সম্পূর্ণ ডেলিভারিতে পরিশোধ)`
+          : `মোট (${b.qty}টি): ${formatBDT(b.total)} · এখন ${b.rule.advancePercent}% + ডেলিভারি: ${formatBDT(b.advAmt)} · হাতে পেয়ে COD: ${formatBDT(b.codAmt)}`;
       }
+    }
+
+    function editInChatOrderDraft(formId) {
+      const form = document.getElementById(formId);
+      if (!form) return;
+      delete form.dataset.previewReady;
+      const confirmBox = form.querySelector('[data-confirm-box]');
+      if (confirmBox) confirmBox.classList.add('hidden');
+      const btn = form.querySelector('[data-submit-btn]');
+      if (btn) btn.textContent = 'অর্ডার সারসংক্ষেপ দেখুন →';
     }
 
     async function submitInChatOrder(e, productId) {
@@ -3415,65 +3573,163 @@
       if (!p) return showToast('পণ্যটি পাওয়া যায়নি।', 'error');
       const name = form.querySelector('[name="name"]').value.trim();
       const phone = form.querySelector('[name="phone"]').value.trim();
-      const zone = form.querySelector('[name="zone"]').value;
-      const payMode = form.querySelector('[name="payMode"]').value;
       const address = form.querySelector('[name="address"]').value.trim();
-      const method = form.querySelector('[name="method"]').value;
-      const trxId = (form.querySelector('[name="trxId"]').value || '').trim().toUpperCase();
+      const method = form.querySelector('[name="method"]')?.value || 'bKash';
+      const trxId = (form.querySelector('[name="trxId"]')?.value || '').trim().toUpperCase();
+      const b = computeInChatOrderBreakdown(form, p);
 
-      if (!name || !validateBDPhone(phone) || !address) {
-        return showToast('সঠিক নাম, ১১ সংখ্যার মোবাইল নম্বর এবং ঠিকানা দিন।', 'error');
+      if (b.availStock <= 0 || b.qty > b.availStock) {
+        return showToast('দুঃখিত, এই মুহূর্তে পর্যাপ্ত স্টক নেই।', 'error');
       }
-      if (payMode !== 'full_cod' && trxId.length < 4) {
+      if (!name || !validateBDPhone(phone) || address.length < 5) {
+        return showToast('সঠিক নাম, ১১ সংখ্যার মোবাইল নম্বর এবং বিস্তারিত ঠিকানা দিন।', 'error');
+      }
+      if (b.mode !== 'full_cod' && trxId.length < 4) {
         return showToast('পেমেন্টের সঠিক Transaction ID / TrxID লিখুন।', 'error');
       }
-      const rule = resolveProductPaymentRule(p);
-      const delFee = zone === 'Dhaka' ? Number(state.settings.insideDhakaCharge ?? 80) : Number(state.settings.outsideDhakaCharge ?? 150);
-      const subtotal = Number(p.price || 0);
-      const discountAmount = state.appliedCoupon ? Math.min(subtotal, Number(state.appliedCoupon.value || 0)) : 0;
-      const totalAmount = Math.max(0, subtotal - discountAmount + delFee);
-      let advanceAmount = 0;
-      if (payMode === 'full_advance') advanceAmount = totalAmount;
-      else if (payMode === 'advance_cod') advanceAmount = Math.round((Math.max(0, subtotal - discountAmount) * rule.advancePercent) / 100) + delFee;
-      const remainingAmount = Math.max(0, totalAmount - advanceAmount);
 
-      setLoading(true, 'অর্ডার জমা হচ্ছে...');
+      // Two-step Order Summary confirmation before finalizing order
+      const confirmBox = form.querySelector('[data-confirm-box]');
+      if (confirmBox && form.dataset.previewReady !== '1') {
+        form.dataset.previewReady = '1';
+        confirmBox.classList.remove('hidden');
+        confirmBox.innerHTML = `
+          <p class="font-bold text-amber-900">📋 চূড়ান্ত অর্ডার সারসংক্ষেপ যাচাই করুন:</p>
+          <p><strong>পণ্য:</strong> ${escapeHtml(p.name)}${b.selVar ? ` (${escapeHtml(b.selVar.label)})` : ''} × ${b.qty}</p>
+          <p><strong>ক্রেতা:</strong> ${escapeHtml(name)} · <span class="font-mono">${escapeHtml(phone)}</span></p>
+          <p><strong>ঠিকানা:</strong> ${escapeHtml(address)} (${b.zone === 'Dhaka' ? 'ঢাকার ভেতরে' : 'ঢাকার বাইরে'})</p>
+          <p><strong>মোট বিল:</strong> ${formatBDT(b.total)} · <strong>এখন পেমেন্ট:</strong> ${formatBDT(b.advAmt)} · <strong>COD:</strong> ${formatBDT(b.codAmt)}</p>
+          <div class="flex justify-end pt-1">
+            <button type="button" onclick="editInChatOrderDraft('${escapeHtml(form.id)}')" class="text-[11px] font-semibold text-slate-600 underline">✎ তথ্য পরিবর্তন করুন</button>
+          </div>
+        `;
+        const btn = form.querySelector('[data-submit-btn]');
+        if (btn) btn.textContent = '✓ হ্যাঁ, অর্ডার কনফার্ম করুন';
+        const chatBox = document.getElementById('assistant-messages');
+        if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
+        return;
+      }
+
+      const aiCfg = getAiSalesConfig();
+      const apiBase = String(aiCfg.apiBaseUrl || '').trim().replace(/\/+$/, '');
+      const valUrl = apiBase ? `${apiBase}/api/ai-validate-order` : '/api/ai-validate-order';
+
+      setLoading(true, 'অর্ডার যাচাই ও জমা হচ্ছে...');
       try {
+        if (window.location.protocol !== 'file:' || apiBase) {
+          try {
+            const vRes = await fetch(valUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                productId: p.id,
+                variantId: b.selVar ? b.selVar.id : '',
+                qty: b.qty,
+                customerName: name,
+                phone,
+                address,
+                zone: b.zone,
+                payMode: b.mode,
+                trxId,
+                couponCode: state.appliedCoupon ? state.appliedCoupon.code : '',
+                productSnapshot: { id: p.id, name: p.name, price: p.price, stock: p.stock, variants: p.variants || [], paymentRule: p.paymentRule || { mode: 'inherit' } },
+                paymentSettings: {
+                  advancePercent: Number(state.settings.advancePercent || 13),
+                  insideDhakaCharge: Number(state.settings.insideDhakaCharge ?? 80),
+                  outsideDhakaCharge: Number(state.settings.outsideDhakaCharge ?? 150)
+                },
+                coupons: state.coupons.filter(c => c.isActive !== false)
+              })
+            });
+            const vRaw = await vRes.text();
+            if (!vRaw.trim().startsWith('<') && vRaw.trim().startsWith('{')) {
+              const vData = JSON.parse(vRaw);
+              if (!vRes.ok && vData.error) {
+                setLoading(false);
+                return showToast(vData.error, 'error');
+              }
+            }
+          } catch (_) {
+            // Static host / offline fallback continues with client validation
+          }
+        }
+
+        const now = Date.now();
+        const orderId = 'LB-' + Math.floor(100000 + Math.random() * 900000);
+        const isCod = b.mode === 'full_cod';
+        const pc = getPaymentConfig();
+        const paymentSnapshot = {
+          ruleSource: b.rule.source,
+          paymentMode: b.mode,
+          advancePercent: b.rule.advancePercent,
+          subtotal: b.subtotal,
+          discountAmount: b.disc,
+          deliveryCharge: b.delFee,
+          totalAmount: b.total,
+          advanceAmount: b.advAmt,
+          remainingAmount: b.codAmt,
+          paymentMethod: isCod ? 'COD' : method,
+          trxId: isCod ? 'COD' : trxId,
+          senderNumber: phone,
+          verificationRequired: !isCod && pc.requirePaymentVerification !== false,
+          verified: false,
+          verifiedBy: null,
+          verifiedAt: null,
+          snapshotCreatedAt: now
+        };
         const orderPayload = {
-          orderId: 'LBB-' + Date.now().toString().slice(-6) + Math.floor(10 + Math.random() * 89),
+          orderId,
           userId: state.currentUser ? state.currentUser.uid : 'guest-' + phone,
           customerName: name,
           phone,
-          division: zone === 'Dhaka' ? 'Dhaka' : 'Other',
-          district: zone === 'Dhaka' ? 'Dhaka' : 'Outside Dhaka',
-          thana: zone === 'Dhaka' ? 'Dhaka City' : 'Sadar',
+          division: b.zone === 'Dhaka' ? 'Dhaka' : 'Other',
+          district: b.zone === 'Dhaka' ? 'Dhaka' : 'Outside Dhaka',
+          thana: b.zone === 'Dhaka' ? 'Dhaka City' : 'Sadar',
           address,
           deliveryMethod: 'Home Delivery',
-          items: [{ productId: p.id, name: p.name, qty: 1, price: subtotal, sku: p.sku || p.id, vendorId: p.vendorId || 'platform', vendorName: p.vendorName || 'Laptop Bazar BD Official' }],
-          subtotal,
-          discountAmount,
-          couponCode: state.appliedCoupon ? state.appliedCoupon.code : '',
-          deliveryCharge: delFee,
-          totalAmount,
-          paymentMode: payMode,
-          paymentMethod: payMode === 'full_cod' ? 'Cash on Delivery' : method,
-          advancePercent: payMode === 'advance_cod' ? rule.advancePercent : (payMode === 'full_advance' ? 100 : 0),
-          advanceAmount,
-          remainingAmount,
+          notes: 'Ordered via AI Salesman',
+          items: [{
+            id: p.id,
+            name: p.name,
+            variantId: b.selVar ? b.selVar.id : '',
+            variantLabel: b.selVar ? b.selVar.label : '',
+            qty: b.qty,
+            price: b.unitPrice,
+            sku: (b.selVar && b.selVar.sku) || p.sku || p.id,
+            category: p.category || 'Laptop',
+            vendorId: p.vendorId || 'platform',
+            vendorName: p.vendorName || 'Laptop Bazar BD Official'
+          }],
+          subtotal: b.subtotal,
+          discountAmount: b.disc,
+          couponCode: b.disc > 0 && state.appliedCoupon ? state.appliedCoupon.code : '',
+          deliveryCharge: b.delFee,
+          totalAmount: b.total,
+          paymentMode: b.mode,
+          paymentMethod: paymentSnapshot.paymentMethod,
+          advancePercent: b.mode === 'advance_cod' ? b.rule.advancePercent : (b.mode === 'full_advance' ? 100 : 0),
+          advanceAmount: b.advAmt,
+          remainingAmount: b.codAmt,
           senderNumber: phone,
-          trxId: payMode === 'full_cod' ? 'COD' : trxId,
+          trxId: paymentSnapshot.trxId,
           screenshotUrl: '',
-          status: payMode === 'full_cod' ? 'Confirmed' : 'Pending Payment Verification',
-          createdAt: Date.now(),
-          updatedAt: Date.now()
+          paymentSnapshot,
+          status: isCod ? 'Processing' : 'Pending Payment Verification',
+          createdAt: now,
+          updatedAt: now
         };
         const created = await DataService.createOrder(orderPayload);
+        saveLocalOrderId(created.orderId, created.phone, false);
+        DataService.watchGuestDocRealtime('orders', created.orderId);
+        state.localOrders = [created, ...state.localOrders.filter(x => x.orderId !== created.orderId)];
+        if (b.disc > 0) state.appliedCoupon = null;
         state.lastOrder = created;
         state.historyLookupPhone = phone;
+        trackAiEvent('order_created', { orderId: created.orderId, productId: p.id, productName: p.name, amount: created.totalAmount });
         const box = document.getElementById('assistant-messages');
         if (box) {
           form.closest('.border-2')?.remove();
-          box.innerHTML += `<div class="mr-4 bg-emerald-50 border border-emerald-300 rounded-xl p-3 text-xs text-slate-800 space-y-1"><p class="font-bold text-[#0E9A4D]">🎉 অভিনন্দন ${escapeHtml(name)}! অর্ডার কনফার্ম হয়েছে।</p><p>অর্ডার আইডি: <strong class="font-mono">${escapeHtml(created.orderId)}</strong></p><p>মোট: ${formatBDT(created.totalAmount)} · হাতে পেয়ে COD: ${formatBDT(created.remainingAmount)}</p></div>`;
+          box.innerHTML += `<div class="mr-4 bg-emerald-50 border border-emerald-300 rounded-xl p-3 text-xs text-slate-800 space-y-1"><p class="font-bold text-[#0E9A4D]">🎉 অভিনন্দন ${escapeHtml(name)}! অর্ডার কনফার্ম হয়েছে।</p><p>অর্ডার আইডি: <strong class="font-mono">${escapeHtml(created.orderId)}</strong></p><p>পণ্য: ${escapeHtml(p.name)}${b.selVar ? ` (${escapeHtml(b.selVar.label)})` : ''} × ${b.qty}</p><p>মোট: ${formatBDT(created.totalAmount)} · হাতে পেয়ে COD: ${formatBDT(created.remainingAmount)}</p></div>`;
           box.scrollTop = box.scrollHeight;
         }
         showToast(`অর্ডার ${created.orderId} সফল হয়েছে!`);
@@ -3489,40 +3745,125 @@
       return String(str || '').replace(/[০-৯]/g, d => map[d] || d);
     }
 
+    function editDistance(a, b) {
+      const s = String(a || '');
+      const t = String(b || '');
+      if (s === t) return 0;
+      if (!s.length) return t.length;
+      if (!t.length) return s.length;
+      if (Math.abs(s.length - t.length) > 2) return 3;
+      const dp = Array.from({ length: s.length + 1 }, () => Array(t.length + 1).fill(0));
+      for (let i = 0; i <= s.length; i++) dp[i][0] = i;
+      for (let j = 0; j <= t.length; j++) dp[0][j] = j;
+      for (let i = 1; i <= s.length; i++) {
+        for (let j = 1; j <= t.length; j++) {
+          const cost = s[i - 1] === t[j - 1] ? 0 : 1;
+          dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+        }
+      }
+      return dp[s.length][t.length];
+    }
+
+    const AI_SYNONYM_GROUPS = [
+      { key: 'shoes', words: ['জুতা', 'দুতা', 'জুদা', 'জোতা', 'সুজ', 'সু', 'স্যান্ডেল', 'স্নিকার', 'লোফার', 'বুট', 'shoe', 'shoes', 'footwear', 'sneaker', 'sneakers', 'sandal', 'loafer', 'juta', 'duta', 'juda', 'su'] },
+      { key: 'laptop', words: ['ল্যাপটপ', 'লেপটপ', 'লেপটব', 'ল্যপটপ', 'ল্যাপটব', 'ল্যাপটফ', 'লেপি', 'ম্যাকবুক', 'নোটবুক', 'laptop', 'leptop', 'laptob', 'macbook', 'thinkpad', 'elitebook', 'probook', 'latitude', 'vivobook', 'ideapad', 'notebook'] },
+      { key: 'computer', words: ['কম্পিউটার', 'ডেস্কটপ', 'পিসি', 'মনিটর', 'computer', 'desktop', 'pc', 'monitor'] },
+      { key: 'mobile', words: ['মোবাইল', 'মবাইল', 'মোবাইর', 'ফোন', 'ফন', 'স্মার্টফোন', 'আইফোন', 'mobile', 'mobail', 'phone', 'smartphone', 'iphone', 'samsung', 'xiaomi', 'redmi'] },
+      { key: 'watch', words: ['ঘড়ি', 'ঘরি', 'স্মার্টওয়াচ', 'ওয়াচ', 'watch', 'ghori', 'smartwatch'] },
+      { key: 'apparel', words: ['শার্ট', 'টিশার্ট', 'প্যান্ট', 'পাঞ্জাবি', 'জামা', 'কাপড়', 'পোশাক', 'ব্যাগ', 'shirt', 'tshirt', 'pant', 'panjabi', 'dress', 'bag', 'fashion'] },
+      { key: 'accessories', words: ['এক্সেসরিজ', 'কিবোর্ড', 'মাউস', 'হেডফোন', 'ইয়ারবাড', 'স্পিকার', 'চার্জার', 'র‍্যাম', 'এসএসডি', 'accessories', 'keyboard', 'mouse', 'headphone', 'earbuds', 'speaker', 'charger', 'ssd', 'ram'] },
+      { key: 'security', words: ['সিকিউরিটি', 'ক্যামেরা', 'সিসিটিভি', 'রাউটার', 'security', 'camera', 'cctv', 'router'] }
+    ];
+
+    function expandQuerySynonyms(normText) {
+      const rawTokens = normText.replace(/[?!.,।;:'"()\[\]]+/g, ' ').split(/\s+/).filter(Boolean);
+      const matchedGroups = new Set();
+      const matchedTokens = new Set();
+      rawTokens.forEach(tk => {
+        for (const grp of AI_SYNONYM_GROUPS) {
+          const hit = grp.words.some(w => {
+            if (tk === w || (tk.length >= 3 && (w.includes(tk) || tk.includes(w)))) return true;
+            if (tk.length >= 4 && w.length >= 4 && editDistance(tk, w) <= 1) return true;
+            return false;
+          });
+          if (hit) {
+            matchedGroups.add(grp.key);
+            grp.words.forEach(w => matchedTokens.add(w));
+          }
+        }
+      });
+      return { rawTokens, matchedGroups: Array.from(matchedGroups), matchedTokens: Array.from(matchedTokens) };
+    }
+
+    function updateConversationMemory(normText) {
+      const kMatch = normText.match(/(\d+(?:\.\d+)?)\s*(?:k|হাজার)/i);
+      if (kMatch) {
+        aiConversationMemory.budget = Math.round(parseFloat(kMatch[1]) * 1000);
+      } else {
+        const numMatches = normText.replace(/,/g, '').match(/\b\d{3,7}\b/g);
+        if (numMatches) {
+          const valid = numMatches.map(Number).filter(n => n >= 200 && n <= 1000000);
+          if (valid.length) aiConversationMemory.budget = Math.max(...valid);
+        }
+      }
+      if (/নতুন|brand\s*new|new\b/i.test(normText)) aiConversationMemory.conditionPref = 'New';
+      else if (/ব্যবহৃত|সেকেন্ড|পুরান|পুরোনো|used/i.test(normText)) aiConversationMemory.conditionPref = 'Used';
+      else if (/রিফার্বিশড|refurb/i.test(normText)) aiConversationMemory.conditionPref = 'Refurbished';
+
+      if (/গেমিং|গেম|gaming|game/i.test(normText)) aiConversationMemory.useCase = 'gaming';
+      else if (/গ্রাফিক্স|এডিটিং|ডিজাইন|graphics|design|video/i.test(normText)) aiConversationMemory.useCase = 'graphics';
+      else if (/স্টুডেন্ট|পড়াশোনা|ক্লাস|ফ্রিল্যান্সিং|student|freelanc/i.test(normText)) aiConversationMemory.useCase = 'student';
+      else if (/অফিস|কাজ|এক্সেল|office|business/i.test(normText)) aiConversationMemory.useCase = 'office';
+    }
+
     function runLocalSalesmanEngine(text, matchedOrder, aiCfg, pc, mb, prof) {
       const agentName = aiCfg.agentName || 'তানভীর';
-      const norm = normalizeBanglaDigits(text).toLowerCase();
+      const kb = (aiCfg && aiCfg.knowledgeBase) || {};
+      const norm = normalizeBanglaDigits(text).toLowerCase().trim();
       const visible = getVisibleProducts();
+      const curProd = state.route === 'product' && state.routeParams.id ? visible.find(p => p.id === state.routeParams.id) : null;
+      const cartProd = state.cart.length ? visible.find(p => p.id === state.cart[0].id) : null;
       const activeCoupons = state.coupons.filter(c => c.isActive !== false);
       const bestCoupon = activeCoupons.slice().sort((a, b) => Number(b.value || 0) - Number(a.value || 0))[0] || null;
       const advPct = Number(pc.advancePercent || 13);
+      const recLimit = Math.max(1, Math.min(6, Number(aiCfg.recommendationLimit || 3)));
 
-      // Parse budget (supports 45k, 45 হাজার, 45000, 45,000)
-      let budget = 0;
-      const kMatch = norm.match(/(\d+(?:\.\d+)?)\s*(?:k|হাজার)/i);
-      if (kMatch) {
-        budget = Math.round(parseFloat(kMatch[1]) * 1000);
-      } else {
-        const numMatches = norm.replace(/,/g, '').match(/\b\d{3,7}\b/g);
-        if (numMatches) {
-          const valid = numMatches.map(Number).filter(n => n >= 200 && n <= 1000000);
-          if (valid.length) budget = Math.max(...valid);
-        }
+      updateConversationMemory(norm);
+      const budget = aiConversationMemory.budget || 0;
+
+      // 0. Identity & Misspelling reassurance
+      if (/তুমি কি ai|আপনি কি ai|মানুষ নাকি|বট|রোবট|robot|are you ai|chatgpt/i.test(norm)) {
+        return {
+          reply: `জি ভাই! আমি ${agentName}, Laptop Bazar BD-এর AI শপিং অ্যাসিস্ট্যান্ট। 😊 আমি আপনার বাজেট ও প্রয়োজন অনুযায়ী সঠিক পণ্য খুঁজে দিতে, তুলনা করতে এবং সরাসরি অর্ডার নিতে সাহায্য করি। কী ধরনের পণ্য খুঁজছেন বলুন?`,
+          recommendedProductIds: [],
+          suggestedCouponCode: '',
+          quickReplies: ['৫০ হাজারের মধ্যে ল্যাপটপ', '১৩% অ্যাডভান্স নিয়ম', 'এখন কোন অফার আছে?'],
+          openOrderFormForProductId: ''
+        };
+      }
+      if (/বানান.*ভুল|ভুল.*বানান|spelling|typo/i.test(norm)) {
+        return {
+          reply: `জি ভাই, কোনো চিন্তা নেই! 😊 আপনি যেভাবেই লিখুন—বানান ভুল বা বাংলা-ইংলিশ মিক্স করে—আমি ঠিকই বুঝতে পারবো। আপনার কী প্রয়োজন বলুন।`,
+          recommendedProductIds: [],
+          suggestedCouponCode: '',
+          quickReplies: ['ল্যাপটপ দেখতে চাই', 'বাজেট অনুযায়ী সাজেস্ট করো'],
+          openOrderFormForProductId: ''
+        };
       }
 
       // 1. Live Order Tracking
       if (matchedOrder) {
         return {
-          reply: `আপনার অর্ডার (${matchedOrder.orderId || matchedOrder.id}) এখন "${matchedOrder.status || 'Processing'}" অবস্থায় আছে! মোট বিল ${formatBDT(matchedOrder.totalAmount || 0)}, বাকি COD ${formatBDT(matchedOrder.remainingAmount || 0)}। আর কোনো অর্ডার চেক করতে বা নতুন পণ্য নিতে চাইলে বলুন!`,
+          reply: `ভাই, আপনার অর্ডার (${matchedOrder.orderId || matchedOrder.id}) এখন "${matchedOrder.status || 'Processing'}" অবস্থায় আছে। মোট বিল ${formatBDT(matchedOrder.totalAmount || 0)}, বাকি COD ${formatBDT(matchedOrder.remainingAmount || 0)}। আর কোনো তথ্য লাগবে ভাই?`,
           recommendedProductIds: [],
           suggestedCouponCode: '',
-          quickReplies: ['সেরা অফারগুলো দেখাও', '১১৳ মিস্ট্রি বক্স কী?', 'নতুন ল্যাপটপ সাজেস্ট করো'],
+          quickReplies: ['সেরা অফারগুলো দেখাও', '১৩% অ্যাডভান্স নিয়ম'],
           openOrderFormForProductId: ''
         };
       }
-      if (/ট্র্যাক|track|কোথায়|কবে পাব|status/i.test(norm) && !/(lbb|mbx)-/i.test(norm)) {
+      if (/ট্র্যাক|track|অর্ডার.*কোথায়|কবে পাব|status/i.test(norm) && !/(lb|lbb|mbx)-/i.test(norm)) {
         return {
-          reply: `অর্ডার ট্র্যাক করতে আপনার অর্ডার আইডি (যেমন LBB-...) অথবা যে ১১ সংখ্যার মোবাইল নম্বর দিয়ে অর্ডার করেছেন সেটি এখানে লিখুন—আমি এখনই লাইভ স্ট্যাটাস বলে দিচ্ছি!`,
+          reply: `অবশ্যই ভাই! অর্ডার ট্র্যাক করতে আপনার অর্ডার আইডি (যেমন LB-123456) অথবা অর্ডার করার ১১ সংখ্যার মোবাইল নম্বরটি এখানে লিখুন—আমি এখনই লাইভ স্ট্যাটাস দেখে দিচ্ছি।`,
           recommendedProductIds: [],
           suggestedCouponCode: '',
           quickReplies: ['১৩% অ্যাডভান্স ও ডেলিভারি নিয়ম', 'সেরা ডিল দেখাও'],
@@ -3531,157 +3872,306 @@
       }
 
       // 2. Mystery Box
-      if (/মিস্ট্রি|mystery|১১\s*টাকা|11\s*tk|11\s*বক্স|১১\s*বক্স|বক্স/i.test(norm)) {
+      if (/মিস্ট্রি|mystery|১১\s*টাকা|11\s*tk|11\s*বক্স|১১\s*বক্স/i.test(norm)) {
         const left = Math.max(0, Number(mb.totalBoxes || 500) - Number(mb.soldCount || 0));
         return {
           reply: mb.enabled !== false
-            ? `মাত্র ৳${mb.boxPrice || 11} দিয়েই জিতে নিতে পারেন ল্যাপটপ, এয়ারবাডস বা সারপ্রাইজ গ্যাজেট! স্টকে আর মাত্র ${left}টি বক্স বাকি—দেরি করলে মিস হয়ে যেতে পারে। উপরের "১১৳ বক্স" মেনুতে ক্লিক করে এখনই বুক করুন!`
-            : `১১ টাকার মিস্ট্রি বক্স ক্যাম্পেইনটি বর্তমানে বিরতিতে আছে, তবে আমাদের রেগুলার পণ্যে দারুণ ছাড় ও কুপন চালু আছে!`,
-          recommendedProductIds: visible.filter(p => p.isHot).slice(0, 2).map(p => p.id),
+            ? `মাত্র ৳${mb.boxPrice || 11} দিয়েই মিস্ট্রি বক্স অফারে অংশ নিয়ে ল্যাপটপ, এয়ারবাডস বা গ্যাজেট জিতার সুযোগ আছে ভাই! স্টকে আর ${left}টি বক্স বাকি—উপরের "১১৳ বক্স" মেনু থেকে এখনই দেখতে পারেন।`
+            : `১১ টাকার মিস্ট্রি বক্স ক্যাম্পেইনটি বর্তমানে বিরতিতে আছে ভাই, তবে আমাদের রেগুলার পণ্যে দারুণ ডিসকাউন্ট ও কুপন চালু আছে!`,
+          recommendedProductIds: [],
           suggestedCouponCode: bestCoupon ? bestCoupon.code : '',
-          quickReplies: ['কম বাজেটে সেরা পণ্য দেখাও', 'অর্ডার করতে চাই'],
+          quickReplies: ['কম বাজেটে সেরা পণ্য দেখাও', 'কুপন কী আছে?'],
           openOrderFormForProductId: ''
         };
       }
 
-      // 2.5 Showroom / Return / Exchange / Greeting
-      if (/শোরুম|দোকান|ঠিকানা|লোকেশন|showroom|address|location|কোথায় অবস্থিত/i.test(norm)) {
+      // 3. Greeting
+      if (/^(hi|hello|hey|salam|assalamu|হ্যালো|হাই|সালাম|আসসালামু|কেমন আছ|ভাই|শুনুন)/i.test(norm) && norm.length <= 36) {
+        const focusProd = curProd || cartProd;
         return {
-          reply: `আমাদের শোরুম: মাল্টিপ্ল্যান সেন্টার (লেভেল-৭), নিউ এলিফ্যান্ট রোড, ঢাকা। হটলাইন: ${state.settings.whatsappNumber || '01711-000000'}। সরাসরি এসে দেখে নিতে পারেন অথবা মাত্র ${advPct}% অ্যাডভান্সে সারাদেশে ৪৮-৭২ ঘণ্টায় হোম ডেলিভারি নিতে পারেন!`,
-          recommendedProductIds: visible.slice(0, 2).map(p => p.id),
+          reply: focusProd
+            ? `ওয়ালাইকুম আসসালাম ভাই! 😊 আমি ${agentName}। দেখলাম আপনি "${focusProd.name}" দেখছেন—এই মডেলটি সম্পর্কে স্পেকস, ওয়ারেন্টি বা দামের ব্যাপারে কিছু জানতে চাইলে বলুন!`
+            : `ওয়ালাইকুম আসসালাম ভাই! 😊 আমি ${agentName}। কেমন আছেন? আজকে কী ধরনের পণ্য খুঁজছেন বা আপনার বাজেট কত জানালে ভালো অপশন দেখাতে পারবো।`,
+          recommendedProductIds: [],
           suggestedCouponCode: '',
-          quickReplies: ['সেরা ল্যাপটপ দেখাও', '১৩% অ্যাডভান্স ও COD নিয়ম'],
-          openOrderFormForProductId: ''
-        };
-      }
-      if (/^(hi|hello|hey|salam|assalamu|হ্যালো|হাই|সালাম|আসসালামু|কেমন আছ)/i.test(norm) && norm.length <= 32) {
-        const curName = curProd ? curProd.name : (cartProd ? cartProd.name : '');
-        return {
-          reply: curName
-            ? `ওয়ালাইকুম আসসালাম! আমি ${agentName} বলছি। দেখলাম আপনি "${curName}" পছন্দ করেছেন—এই মডেলটি সম্পর্কে যেকোনো প্রশ্ন করতে পারেন, অথবা চাইলে এখনই অর্ডার বুক করে দিতে পারি!`
-            : `ওয়ালাইকুম আসসালাম! আমি ${agentName}। আপনার বাজেট বা কোন ধরনের পণ্য খুঁজছেন বলুন—আমি সব ক্যাটাগরি থেকে সেরা ডিল ও স্পেশাল কুপন বের করে দিচ্ছি!`,
-          recommendedProductIds: curProd ? [curProd.id] : [],
-          suggestedCouponCode: bestCoupon ? bestCoupon.code : '',
-          quickReplies: ['৪৫ হাজারে সেরা ল্যাপটপ', 'এখন কোন অফার ও কুপন আছে?', '১১৳ মিস্ট্রি বক্স কী?'],
+          quickReplies: ['৫০ হাজারের মধ্যে ল্যাপটপ', 'এখন কোন অফার আছে?', '১৩% অ্যাডভান্স নিয়ম'],
           openOrderFormForProductId: ''
         };
       }
 
-      // 3. Delivery / Payment / Warranty
-      if (/ডেলিভারি|অ্যাডভান্স|১৩%|cod|ক্যাশ অন|বিকাশ|নগদ|রকেট|ওয়ারেন্টি|গ্যারান্টি|delivery|payment|warranty/i.test(norm)) {
+      // 4. Showroom / Delivery / Payment / Warranty / Return from Knowledge Base
+      if (/শোরুম|দোকান|ঠিকানা|লোকেশন|showroom|address|location|কোথায় অবস্থিত/i.test(norm)) {
+        const storeTxt = kb.storeInfo || 'Laptop Bazar BD — মাল্টিপ্ল্যান সেন্টার (লেভেল-৭), নিউ এলিফ্যান্ট রোড, ঢাকা।';
+        return {
+          reply: `আমাদের ঠিকানা: ${storeTxt} হটলাইন: ${state.settings.whatsappNumber || '01711-000000'}। সরাসরি এসে দেখে নিতে পারেন, অথবা সারা দেশে হোম ডেলিভারি নিতে পারেন।`,
+          recommendedProductIds: [],
+          suggestedCouponCode: '',
+          quickReplies: ['ডেলিভারি চার্জ কত?', 'পণ্য সাজেস্ট করো'],
+          openOrderFormForProductId: ''
+        };
+      }
+      if (/রিটার্ন|ফেরত|বদল|রিপ্লেসমেন্ট|return|replace|exchange/i.test(norm)) {
+        return {
+          reply: `রিটার্ন ও রিপ্লেসমেন্ট নিয়ম: ${kb.returnPolicy || '১৫ দিনের রিপ্লেসমেন্ট সুবিধা যদি কোনো হার্ডওয়্যার ত্রুটি পাওয়া যায়।'} ডেলিভারির সময় কুরিয়ারের সামনেও বক্স ও পণ্য চেক করে নিতে পারবেন।`,
+          recommendedProductIds: [],
+          suggestedCouponCode: '',
+          quickReplies: ['ওয়ারেন্টি কেমন পাবেন?', '১৩% অ্যাডভান্স নিয়ম'],
+          openOrderFormForProductId: ''
+        };
+      }
+      if (/ওয়ারেন্টি|গ্যারান্টি|warranty|guarantee|ব্যাটারি|battery|গ্রেড|qc/i.test(norm) && !/সাজেস্ট|দেখাও|কিন/i.test(norm)) {
+        const target = curProd || cartProd;
+        if (target) {
+          const g = target.usedGrading || {};
+          const batNote = g.batteryHealth ? ` ব্যাটারি হেলথ: ${g.batteryHealth}।` : '';
+          const qcNote = g.qcReport || g.testingReport ? ` (${g.qcReport || g.testingReport})` : '';
+          return {
+            reply: `"${target.name}"-এ পাচ্ছেন ${target.warranty || kb.warrantyPolicy || '১৫ দিনের রিপ্লেসমেন্ট ও সার্ভিস ওয়ারেন্টি'}।${batNote}${qcNote} নিশ্চিন্তে নিতে পারেন ভাই!`,
+            recommendedProductIds: [target.id],
+            suggestedCouponCode: '',
+            quickReplies: ['এটি অর্ডার করতে চাই', 'বাকি স্পেকস বলো'],
+            openOrderFormForProductId: ''
+          };
+        }
+        return {
+          reply: `${kb.warrantyPolicy || 'ব্যবহৃত ল্যাপটপে ১৫ দিনের রিপ্লেসমেন্ট ও ১ বছরের সার্ভিস ওয়ারেন্টি এবং নতুন পণ্যে অফিশিয়াল ওয়ারেন্টি থাকছে।'} সব ব্যবহৃত ডিভাইস ৩২-পয়েন্ট QC টেস্ট করা থাকে ভাই।`,
+          recommendedProductIds: [],
+          suggestedCouponCode: '',
+          quickReplies: ['৫০ হাজারের মধ্যে ল্যাপটপ', 'রিটার্ন পলিসি কী?'],
+          openOrderFormForProductId: ''
+        };
+      }
+      if (/ডেলিভারি|অ্যাডভান্স|১৩%|cod|ক্যাশ অন|বিকাশ|নগদ|রকেট|delivery|payment|কুরিয়ার|পেমেন্ট/i.test(norm) && !/সাজেস্ট|দেখাও|কিন|লাগব|চাই/i.test(norm)) {
         const inside = state.settings.insideDhakaCharge ?? 80;
         const outside = state.settings.outsideDhakaCharge ?? 150;
         return {
-          reply: `আমাদের সব পণ্য ৩২-পয়েন্ট QC টেস্টেড ও ${advPct}% অ্যাডভান্স বা ক্যাশ অন ডেলিভারিতে অর্ডার করা যায় (ঢাকায় ৳${inside}, ঢাকার বাইরে ৳${outside})। থাকছে ১৫ দিনের রিপ্লেসমেন্ট ও সার্ভিস ওয়ারেন্টি! পছন্দ হলে নিচের যেকোনো কার্ডে "⚡ এখনি অর্ডার" চাপলেই এখনই বুকিং হয়ে যাবে।`,
-          recommendedProductIds: visible.slice(0, 2).map(p => p.id),
+          reply: `${kb.paymentPolicy || `আমাদের পণ্য মাত্র ${advPct}% অ্যাডভান্স করে বাকি টাকা হাতে পেয়ে ক্যাশ অন ডেলিভারিতে (COD) নিতে পারবেন।`} ডেলিভারি চার্জ: ঢাকায় ৳${inside} এবং ঢাকার বাইরে ৳${outside} (৪৮-৭২ ঘণ্টায় ডেলিভারি)।`,
+          recommendedProductIds: [],
           suggestedCouponCode: bestCoupon ? bestCoupon.code : '',
-          quickReplies: ['বাজেট অনুযায়ী সাজেস্ট করো', 'এখন কী কী কুপন চালু আছে?'],
+          quickReplies: ['সেরা ডিলগুলো দেখাও', 'কুপন কীভাবে ইউজ করবো?'],
           openOrderFormForProductId: ''
         };
       }
 
-      // Match category & keywords
-      const catRules = [
-        { slug: 'Laptop', rx: /ল্যাপটপ|laptop|macbook|thinkpad|elitebook|probook|latitude|notebook|vivobook|ideapad/i },
-        { slug: 'Computer', rx: /কম্পিউটার|ডেস্কটপ|computer|desktop|pc|পিসি|монитор|monitor/i },
-        { slug: 'Mobile', rx: /মোবাইল|ফোন|স্মার্টফোন|mobile|phone|iphone|samsung|redmi|xiaomi/i },
-        { slug: 'Accessories', rx: /এক্সেসরিজ|accessories|কিবোর্ড|মাউস|হেডফোন|ইয়ারবাড|স্পিকার|চার্জার|ব্যাগ|mouse|keyboard|headphone|earbuds|ssd|ram/i },
-        { slug: 'Security', rx: /সিকিউরিটি|ক্যামেরা|সিসিটিভি|security|cctv|camera|router/i },
-        { slug: 'Electronics', rx: /ইলেকট্রনিক্স|electronics|গ্যাজেট|gadget|smartwatch|watch|tv|টিভি/i },
-        { slug: 'Household', rx: /ঘর|হোম|কিচেন|household|home|fan|ফ্যান|blender|iron/i },
-        { slug: 'Car & Bike', rx: /গাড়ি|বাইক|মোটরসাইকেল|car|bike|helmet|হেলমেট/i }
-      ];
-      let matchedCat = '';
-      for (const r of catRules) {
-        if (r.rx.test(norm)) { matchedCat = r.slug; break; }
-      }
+      // 5. Fuzzy Category & Catalog Search (Strict Relevance)
+      const { rawTokens, matchedGroups, matchedTokens } = expandQuerySynonyms(norm);
+      const stopWords = new Set(['চাই', 'আছে', 'দাম', 'কত', 'সেরা', 'ভালো', 'দেখাও', 'একটা', 'একটি', 'নিব', 'নিবো', 'নিমু', 'কিনব', 'কিনবো', 'কিনমু', 'নিতে', 'দেখে', 'আমি', 'আমার', 'ভাই', 'ভিতরে', 'মধ্যে', 'কোনো', 'কিছু', 'সব', 'হাজার', 'টাকা', 'টাকার', 'লাগবে', 'লাগবো', 'দরকার', 'আছেনি', 'নাকি', 'নি', 'বাজেট', 'থাকলে', 'দেখাবে', 'দাও', 'করতে', 'চলে', 'চলবে', 'এটা', 'এটি', 'এইটা', 'দুটোর', 'দুটো', 'দুটি', 'তুলনা', 'পার্থক্য', 'করো', 'করুন', 'করবো', 'অর্ডার', 'কনফার্ম', 'বুক', 'কোনটা', 'কোনটি', 'সাজেস্ট', 'খুঁজছি', 'অফার', 'কুপন', 'ডিসকাউন্ট', 'ছাড়', 'অন্য', 'মডেল', 'কী', 'কি', 'একটু', 'বলো', 'বলেন']);
+      const meaningfulTokens = rawTokens.filter(w => w.length >= 2 && !stopWords.has(w) && !/^\d+k?$/.test(w));
 
-      // Score products across entire catalog
-      const tokens = norm.split(/\s+/).filter(w => w.length >= 2 && !['চাই', 'আছে', 'দাম', 'কত', 'সেরা', 'ভালো', 'দেখাও', 'একটা', 'নিব', 'কিনব'].includes(w));
-      const curProd = state.route === 'product' && state.routeParams.id ? visible.find(p => p.id === state.routeParams.id) : null;
-      const cartProd = state.cart.length ? visible.find(p => p.id === state.cart[0].id) : null;
-      const favCat = matchedCat || (prof.viewedCategories && prof.viewedCategories[0]) || (curProd && curProd.category) || '';
+      const showAllRequested = /সব|সকল|all/i.test(norm);
+      const isGeneralExplore = !meaningfulTokens.length && !matchedGroups.length;
+      const effectiveLimit = showAllRequested ? Math.max(recLimit, 6) : recLimit;
+
+      // Also detect matching dynamic Admin categories
+      const matchingAdminCats = state.categories
+        .filter(c => c.isActive !== false)
+        .filter(c => {
+          const catHay = `${c.slug} ${c.nameBn || ''} ${c.nameEn || ''}`.toLowerCase();
+          return meaningfulTokens.some(tk => catHay.includes(tk)) || matchedTokens.some(mt => catHay.includes(mt));
+        })
+        .map(c => c.slug);
 
       const scored = visible.map(p => {
-        let score = 0;
-        const hay = `${p.name} ${p.brand} ${p.category} ${p.shortDesc || ''} ${JSON.stringify(p.specs || {})}`.toLowerCase();
-        if (matchedCat && p.category === matchedCat) score += 25;
-        else if (!matchedCat && favCat && p.category === favCat) score += 8;
-        tokens.forEach(tk => { if (hay.includes(tk)) score += 12; });
-        if (budget > 0) {
-          if (p.price <= budget * 1.1) score += 20 - Math.abs(budget - p.price) / Math.max(budget, 1) * 10;
-          else score -= 15;
+        const hay = `${p.name} ${p.brand || ''} ${p.model || ''} ${p.category || ''} ${p.condition || ''} ${p.shortDesc || ''} ${JSON.stringify(p.specs || {})} ${JSON.stringify(p.variants || [])}`.toLowerCase();
+        let relevance = 0;
+        if (matchingAdminCats.includes(p.category)) relevance += 35;
+        matchedTokens.forEach(mt => { if (mt.length >= 2 && hay.includes(mt)) relevance += 16; });
+        meaningfulTokens.forEach(tk => {
+          if (hay.includes(tk)) relevance += 18;
+          else if (tk.length >= 4) {
+            const hayWords = hay.split(/[\s,/()-]+/);
+            if (hayWords.some(hw => hw.length >= 4 && editDistance(tk, hw) <= 1)) relevance += 12;
+          }
+        });
+
+        let score = relevance;
+        if (aiConversationMemory.conditionPref && String(p.condition || '').toLowerCase() === aiConversationMemory.conditionPref.toLowerCase()) {
+          score += 12;
         }
-        if (p.isHot) score += 4;
-        if (p.isPopular) score += 3;
-        if (p.oldPrice && p.oldPrice > p.price) score += 3;
-        if (Number(p.stock || 0) <= 0) score -= 50;
-        return { p, score };
+        if (aiConversationMemory.useCase === 'gaming' && /ryzen|gpu|rtx|gtx|16gb|graphics/i.test(hay)) score += 10;
+        if (aiConversationMemory.useCase === 'graphics' && /m1|ryzen|16gb|ips|retina|iris/i.test(hay)) score += 10;
+        if (aiConversationMemory.useCase === 'student' && Number(p.price || 0) <= 60000) score += 8;
+
+        if (budget > 0) {
+          if (p.price <= budget * 1.1) score += 22 - (Math.abs(budget - p.price) / Math.max(budget, 1)) * 10;
+          else score -= 18;
+        }
+        if (isGeneralExplore) {
+          if (p.isHot) score += 5;
+          if (p.isPopular) score += 4;
+          if (p.oldPrice && p.oldPrice > p.price) score += 3;
+        }
+        if (Number(p.stock || 0) <= 0) score -= 60;
+        return { p, score, relevance };
       }).sort((a, b) => b.score - a.score);
 
-      const picks = scored.slice(0, 3).map(x => x.p);
-      const top = picks[0] || curProd || cartProd || visible[0];
+      // STRICT NO-JUNK-PRODUCT RULE:
+      // If customer explicitly asked for a specific item/category (like shoes/দুতা or specific word), NEVER fall back to random unrelated products!
+      let relevantPicks = [];
+      if (meaningfulTokens.length || matchedGroups.length) {
+        const matchedScored = scored.filter(x => x.relevance > 0 && Number(x.p.stock || 0) > 0);
+        const withinBudget = budget > 0 ? matchedScored.filter(x => Number(x.p.price || 0) <= budget * 1.15) : [];
+        relevantPicks = (withinBudget.length ? withinBudget : matchedScored).slice(0, effectiveLimit).map(x => x.p);
+        if (!relevantPicks.length) {
+          const activeCatNames = state.categories.filter(c => c.isActive !== false).map(c => c.nameBn || c.nameEn || c.slug).slice(0, 6);
+          const requestedWord = meaningfulTokens[0] || matchedGroups[0] || 'এই পণ্যটি';
+          return {
+            reply: `দুঃখিত ভাই, আমাদের স্টোরে এই মুহূর্তে "${requestedWord}" ক্যাটাগরির কোনো পণ্য নেই। আমাদের কাছে বর্তমানে ${activeCatNames.join(', ')} ক্যাটাগরির পণ্য রয়েছে—এগুলোর মধ্যে কিছু দেখতে চাইলে জানাবেন! 😊`,
+            recommendedProductIds: [],
+            suggestedCouponCode: '',
+            quickReplies: activeCatNames.slice(0, 3).map(n => `${n} দেখাও`),
+            openOrderFormForProductId: '',
+            unanswered: true
+          };
+        }
+      } else {
+        const inStockScored = scored.filter(x => Number(x.p.stock || 0) > 0);
+        const withinBudget = budget > 0 ? inStockScored.filter(x => Number(x.p.price || 0) <= budget * 1.15) : [];
+        relevantPicks = (withinBudget.length ? withinBudget : inStockScored).slice(0, effectiveLimit).map(x => x.p);
+      }
 
-      // 3.5 Product Comparison
-      if (/তুলনা|পার্থক্য|কোনটা ভালো|কোনটি ভালো|compare|vs|better/i.test(norm) && picks.length >= 2) {
-        const [a, b] = picks;
-        const winner = (a.oldPrice - a.price) >= (b.oldPrice - b.price) ? a : b;
+      const memTop = aiConversationMemory.lastRecommendedIds.length ? visible.find(p => p.id === aiConversationMemory.lastRecommendedIds[0]) : null;
+      const top = relevantPicks[0] || (isGeneralExplore ? (memTop || curProd || cartProd) : null);
+
+      // 6. Product Comparison
+      if (/তুলনা|পার্থক্য|কোনটা ভালো|কোনটি ভালো|compare|vs|better/i.test(norm)) {
+        const memPool = aiConversationMemory.lastRecommendedIds.map(id => visible.find(p => p.id === id)).filter(Boolean);
+        const cmpPool = (!isGeneralExplore && relevantPicks.length >= 2) ? relevantPicks : (memPool.length >= 2 ? memPool : relevantPicks);
+        if (cmpPool.length >= 2) {
+          const [a, b] = cmpPool;
+          const winner = (Number(a.oldPrice || a.price) - a.price) >= (Number(b.oldPrice || b.price) - b.price) ? a : b;
+          aiConversationMemory.lastRecommendedIds = [a.id, b.id];
+          return {
+            reply: `ভাই, "${a.name}" (${formatBDT(a.price)}) এবং "${b.name}" (${formatBDT(b.price)}) দুটোই ভালো। তবে ভ্যালু ও বাজেট বিবেচনায় "${winner.name}" একটু এগিয়ে থাকবে—আপনার মূল কাজ কী বললে আরও নিশ্চিত করে বলতে পারবো।`,
+            recommendedProductIds: [a.id, b.id],
+            suggestedCouponCode: (aiCfg.autoSuggestCoupon !== false && bestCoupon) ? bestCoupon.code : '',
+            quickReplies: [`${winner.brand || 'এটা'} অর্ডার করবো`, 'আরও অপশন দেখাও'],
+            openOrderFormForProductId: ''
+          };
+        }
+      }
+
+      // 7. Direct Order Intent (only when explicitly ordering/confirming or on specific product page without browsing)
+      const isBrowsingIntent = /ভালো দেখে|দেখাও|সাজেস্ট|খুঁজছি|আছে নি|আছে কি|কোনটা|তুলনা|বাজেট/i.test(norm);
+      const isExplicitOrder = /অর্ডার|বুক কর|\border\b|\bconfirm\b/i.test(norm) || (/(এটি|এটা|এইটা)/i.test(norm) && /নিব|কিনব|নিতে চাই|কিনতে চাই/i.test(norm)) || (Boolean(curProd) && /নিব|কিনব|নিতে চাই|কিনতে চাই/i.test(norm));
+      if (!isBrowsingIntent && isExplicitOrder && top && aiCfg.allowInChatOrder !== false) {
+        const target = top;
         return {
-          reply: `তুলনা করলে "${a.name}" (${formatBDT(a.price)}) এবং "${b.name}" (${formatBDT(b.price)}) দুটোই দারুণ! তবে ভ্যালু ও সাশ্রয়ের দিক থেকে "${winner.name}" আপনার জন্য সেরা পছন্দ হতে পারে—স্টকে থাকতেই "⚡ এখনি অর্ডার" চেপে বুক করে নিন!`,
-          recommendedProductIds: [a.id, b.id],
-          suggestedCouponCode: (aiCfg.autoSuggestCoupon !== false && bestCoupon) ? bestCoupon.code : '',
-          quickReplies: ['এখনি অর্ডার করতে চাই', 'আরও মডেল দেখাও'],
-          openOrderFormForProductId: ''
+          reply: `দারুণ পছন্দ ভাই! "${target.name}" এখন ${formatBDT(target.price)}-এ স্টকে আছে। নিচের সহজ ফর্মটি পূরণ করলেই অর্ডার কনফার্ম হয়ে যাবে।`,
+          recommendedProductIds: [target.id],
+          suggestedCouponCode: (aiCfg.autoSuggestCoupon !== false && bestCoupon && target.price >= Number(bestCoupon.minOrderAmount || 0)) ? bestCoupon.code : '',
+          quickReplies: ['১৩% অ্যাডভান্স নিয়ম কী?', 'অন্য মডেল দেখাও'],
+          openOrderFormForProductId: target.id
         };
       }
 
-      // 4. Direct Order Intent
-      if (/অর্ডার|কিনব|নিব|বুক কর|order|buy|confirm/i.test(norm) && top && aiCfg.allowInChatOrder !== false) {
+      // 8. Coupon / Offer Focus
+      if (/কুপন|অফার|ডিসকাউন্ট|ছাড়|coupon|discount|offer/i.test(norm) && !meaningfulTokens.length) {
+        const cpnMsg = bestCoupon ? `এখন "${bestCoupon.code}" কুপনে ফ্ল্যাট ৳${bestCoupon.value} ছাড় চলছে ভাই!` : 'এখন বেশ কিছু পণ্যে স্পেশাল ডিসকাউন্ট চলছে ভাই!';
         return {
-          reply: `দারুণ সিদ্ধান্ত! "${top.name}" এখন ${formatBDT(top.price)}-এ পাচ্ছেন${top.stock <= 5 ? ` (স্টকে মাত্র ${top.stock}টি বাকি!)` : ''}। নিচের ফর্মে আপনার নাম, মোবাইল ও ঠিকানা দিলেই এখনই অর্ডার কনফার্ম হয়ে যাবে!`,
-          recommendedProductIds: [top.id],
-          suggestedCouponCode: (aiCfg.autoSuggestCoupon !== false && bestCoupon && top.price >= Number(bestCoupon.minOrderAmount || 0)) ? bestCoupon.code : '',
-          quickReplies: ['১৩% অ্যাডভান্স কীভাবে করবো?', 'অন্য মডেল দেখাও'],
-          openOrderFormForProductId: top.id
-        };
-      }
-
-      // 5. Coupon / Discount / Price Focus
-      if (/কুপন|অফার|ডিসকাউন্ট|ছাড়|কমান|সস্তা|কম দাম|coupon|discount|offer/i.test(norm)) {
-        const cpnMsg = bestCoupon ? `এখন "${bestCoupon.code}" কুপনে ফ্ল্যাট ৳${bestCoupon.value} ছাড় চলছে!` : 'এখন প্রোডাক্টগুলোতে স্পেশাল ডিসকাউন্ট চলছে!';
-        return {
-          reply: `${cpnMsg} সাথে মাত্র ${advPct}% অ্যাডভান্স ও ১৫ দিনের রিপ্লেসমেন্ট ওয়ারেন্টি তো থাকছেই। নিচের ডিলগুলো দেখুন—কোনোটি পছন্দ হলে "⚡ এখনি অর্ডার" বাটনে ক্লিক করুন!`,
-          recommendedProductIds: picks.map(x => x.id),
+          reply: `${cpnMsg} ${kb.specialOffers || ''} নিচের সেরা ডিলগুলো দেখতে পারেন—কোনোটি পছন্দ হলে বিস্তারিত বা অর্ডার করতে বলুন।`,
+          recommendedProductIds: relevantPicks.slice(0, recLimit).map(x => x.id),
           suggestedCouponCode: bestCoupon ? bestCoupon.code : '',
-          quickReplies: ['এখনি অর্ডার করতে চাই', 'আমার বাজেট ৪০ হাজার'],
+          quickReplies: ['৪৫ হাজারে ল্যাপটপ দেখাও', '১৩% অ্যাডভান্স নিয়ম'],
           openOrderFormForProductId: ''
         };
       }
 
-      // 6. Smart Personalized Product Pitch
-      if (top) {
+      // 9. Smart Consultative Recommendation
+      if (relevantPicks.length && top) {
+        aiConversationMemory.lastRecommendedIds = relevantPicks.map(x => x.id);
+        const budgetNote = budget > 0 ? `আপনার ৳${budget.toLocaleString('en-US')} বাজেটের ভেতরে ` : '';
+        const condNote = aiConversationMemory.conditionPref ? ` (${aiConversationMemory.conditionPref})` : '';
         const saveAmt = top.oldPrice && top.oldPrice > top.price ? (top.oldPrice - top.price) : 0;
-        const lowStockNote = Number(top.stock || 0) > 0 && Number(top.stock || 0) <= 5 ? ` (সতর্কতা: মাত্র ${top.stock} পিস স্টকে বাকি!)` : '';
-        const saveNote = saveAmt > 0 ? ` — এতে আপনার ৳${saveAmt.toLocaleString('en-US')} সাশ্রয় হচ্ছে!` : '!';
-        const budgetNote = budget > 0 ? `আপনার ৳${budget.toLocaleString('en-US')} বাজেটের মধ্যে ` : (favCat && !matchedCat ? `আপনার পছন্দের ${favCat} ক্যাটাগরি থেকে ` : '');
+        const saveNote = saveAmt > 0 ? ` (৳${saveAmt.toLocaleString('en-US')} সাশ্রয়!)` : '';
         const cpnCode = (aiCfg.autoSuggestCoupon !== false && bestCoupon && top.price >= Number(bestCoupon.minOrderAmount || 0)) ? bestCoupon.code : '';
-        const cpnNote = cpnCode ? ` সাথে "${cpnCode}" কুপন অ্যাপ্লাই করলে আরও ৳${bestCoupon.value} ছাড় পাবেন।` : '';
+        const cpnText = cpnCode ? ` সাথে "${cpnCode}" কুপন ব্যবহার করলে আরও ৳${bestCoupon.value} ছাড় পাবেন।` : '';
+        const secondOpt = relevantPicks[1] ? ` পাশাপাশি "${relevantPicks[1].name}" (${formatBDT(relevantPicks[1].price)})-ও ভালো বিকল্প হতে পারে।` : '';
+        const followUp = aiCfg.followUpBehavior === 'none'
+          ? ''
+          : (budget <= 0 ? ' আপনার বাজেট কত বললে সবচেয়ে মানানসই অপশনটি বাছাই করে দিতে পারবো।' : ' এগুলোর মধ্যে কোনটির বিস্তারিত বা তুলনা দেখতে চান?');
         return {
-          reply: `${budgetNote}সেরা পছন্দ হবে "${top.name}" (মাত্র ${formatBDT(top.price)})${saveNote}${lowStockNote} ৩২-পয়েন্ট QC টেস্টেড ও ${advPct}% অ্যাডভান্স/COD সুবিধাসহ পাচ্ছেন।${cpnNote} চাইলে "⚡ এখনি অর্ডার" চেপে এখনই বুক করে ফেলুন!`,
-          recommendedProductIds: picks.map(x => x.id),
+          reply: `${budgetNote}${relevantPicks.length}টি দারুণ অপশন আছে ভাই${condNote}: সেরা পছন্দ হিসেবে "${top.name}" (${formatBDT(top.price)})${saveNote} দেখতে পারেন।${secondOpt}${cpnText}${followUp}`,
+          recommendedProductIds: relevantPicks.slice(0, recLimit).map(x => x.id),
           suggestedCouponCode: cpnCode,
-          quickReplies: ['এটি অর্ডার করতে চাই', 'আরও কম দামে দেখাও', '১৩% অ্যাডভান্স ও COD নিয়ম'],
+          quickReplies: relevantPicks.length >= 2 ? ['দুটোর তুলনা করো', 'এটা অর্ডার করতে চাই', 'আরও মডেল দেখাও'] : ['এটা অর্ডার করতে চাই', '১৩% অ্যাডভান্স নিয়ম'],
           openOrderFormForProductId: ''
         };
       }
 
       return {
-        reply: `আসসালামু আলাইকুম! আমি ${agentName}। আপনার বাজেট বা কোন ক্যাটাগরির প্রোডাক্ট খুঁজছেন বলুন—আমি সেরা ডিল ও ডিসকাউন্ট খুঁজে দিচ্ছি!`,
+        reply: `জি ভাই! আপনার বাজেট বা কী কাজের জন্য পণ্য খুঁজছেন একটু জানালে সবচেয়ে উপযুক্ত অপশনগুলো সাজিয়ে দিতে পারবো। 😊`,
         recommendedProductIds: [],
-        suggestedCouponCode: bestCoupon ? bestCoupon.code : '',
-        quickReplies: ['৪৫ হাজারে ল্যাপটপ দেখাও', 'এখন কোন অফার আছে?', '১১৳ মিস্ট্রি বক্স কী?'],
+        suggestedCouponCode: '',
+        quickReplies: ['৪৫ হাজারে ল্যাপটপ দেখাও', 'এখন কোন অফার আছে?', '১৩% অ্যাডভান্স নিয়ম'],
         openOrderFormForProductId: ''
       };
+    }
+
+    function retryLocalSalesmanFromNotice(btnEl, encodedMsg) {
+      try {
+        const text = decodeURIComponent(encodedMsg || '');
+        const aiCfg = getAiSalesConfig();
+        const pc = getPaymentConfig();
+        const mb = getMysteryBoxConfig();
+        const prof = readUserAiProfile();
+        const data = runLocalSalesmanEngine(text, null, aiCfg, pc, mb, prof);
+        btnEl.closest('.mr-5')?.remove();
+        renderAiSalesResponse(text, data, aiCfg, 0, 'local');
+      } catch (_) {}
+    }
+
+    function renderAiSalesResponse(userText, data, aiCfg, responseTimeMs, source) {
+      const box = document.getElementById('assistant-messages');
+      if (!box) return;
+      aiChatHistory.push({ role: 'user', text: userText });
+      const replyText = String(data.reply || 'জি ভাই, কীভাবে সাহায্য করতে পারি?');
+      aiChatHistory.push({ role: 'assistant', text: replyText });
+
+      trackAiEvent('conversation', { query: userText.slice(0, 80), responseTimeMs, source });
+      if (data.unanswered) {
+        trackAiEvent('unanswered', { query: userText.slice(0, 80) });
+      }
+
+      const recLimit = Math.max(1, Math.min(6, Number(aiCfg.recommendationLimit || 3)));
+      const recIds = Array.isArray(data.recommendedProductIds) ? data.recommendedProductIds : [];
+      const recProducts = recIds.map(id => state.products.find(p => p.id === id)).filter(Boolean).slice(0, recLimit);
+
+      if (recProducts.length) {
+        recProducts.forEach(p => trackAiEvent('recommendation', { productId: p.id, productName: p.name }));
+        aiConversationMemory.lastRecommendedIds = recProducts.map(p => p.id);
+      }
+
+      let cardsHtml = '';
+      if (recProducts.length) {
+        cardsHtml += `<div class="space-y-1.5 mt-1.5">` + recProducts.map(p => `
+          <div class="p-2 rounded-lg border border-slate-200 bg-slate-50 flex items-center gap-2">
+            <div class="w-11 h-10 rounded bg-white border overflow-hidden shrink-0 cursor-pointer" onclick="trackAiEvent('product_click', {productId:'${escapeHtml(p.id)}', productName:'${escapeHtml(p.name)}'}); openProduct('${escapeHtml(p.id)}')">${renderImg((p.images && p.images[0]) || '', p.name, 'w-full h-full object-contain')}</div>
+            <div class="flex-1 min-w-0">
+              <p onclick="trackAiEvent('product_click', {productId:'${escapeHtml(p.id)}', productName:'${escapeHtml(p.name)}'}); openProduct('${escapeHtml(p.id)}')" class="text-[11px] font-bold text-slate-900 truncate cursor-pointer hover:text-[#0E9A4D]">${escapeHtml(p.name)}</p>
+              <div class="flex items-center gap-1.5 text-[11px] tabular-nums">
+                <strong class="text-[#0E9A4D]">${formatBDT(p.price)}</strong>
+                ${p.oldPrice && p.oldPrice > p.price ? `<span class="text-[10px] text-slate-400 line-through">${formatBDT(p.oldPrice)}</span>` : ''}
+                ${Number(p.stock || 0) <= 5 ? `<span class="text-[10px] text-red-600 font-semibold">· মাত্র ${p.stock}টি</span>` : ''}
+              </div>
+              <div class="flex gap-1.5 mt-1">
+                ${aiCfg.allowInChatOrder !== false ? `<button type="button" onclick="trackAiEvent('product_click', {productId:'${escapeHtml(p.id)}', productName:'${escapeHtml(p.name)}'}); openInChatOrderBox('${escapeHtml(p.id)}')" class="px-2 py-0.5 rounded bg-[#0E9A4D] text-white text-[10px] font-bold">⚡ এখনি অর্ডার</button>` : ''}
+                <button type="button" onclick="trackAiEvent('add_to_cart', {productId:'${escapeHtml(p.id)}', productName:'${escapeHtml(p.name)}'}); addToCart('${escapeHtml(p.id)}', 1)" class="px-2 py-0.5 rounded border border-slate-300 bg-white text-slate-700 text-[10px] font-semibold">🛒 কার্ট</button>
+              </div>
+            </div>
+          </div>
+        `).join('') + `</div>`;
+      }
+
+      const cpnCode = String(data.suggestedCouponCode || '').trim();
+      const couponHtml = cpnCode ? `<div class="mt-1.5 p-2 rounded-lg bg-orange-50 border border-orange-200 flex items-center justify-between gap-2 text-[11px]"><span>🎟️ কুপন: <strong class="font-mono text-[#EA580C]">${escapeHtml(cpnCode)}</strong></span><button type="button" onclick="applyAiCoupon('${escapeHtml(cpnCode)}')" class="px-2 py-0.5 rounded bg-[#F97316] text-white font-bold">অ্যাপ্লাই</button></div>` : '';
+
+      box.innerHTML += `<div class="mr-4 bg-white border border-slate-200 rounded-xl p-2.5 text-xs text-slate-800 leading-relaxed shadow-xs"><div class="whitespace-pre-line">${escapeHtml(replyText)}</div>${couponHtml}${cardsHtml}</div>`;
+      updateAssistantQuickChips(data.quickReplies);
+      if (aiCfg.allowInChatOrder !== false && data.openOrderFormForProductId) {
+        openInChatOrderBox(data.openOrderFormForProductId, data.orderDraftHint || {});
+      }
+      box.scrollTop = box.scrollHeight;
     }
 
     async function handleAssistantSubmit(e) {
@@ -3696,16 +4186,17 @@
       const box = document.getElementById('assistant-messages');
       box.innerHTML += `<div class="ml-8 bg-[#0E9A4D] text-white rounded-xl p-2.5 text-xs leading-relaxed">${escapeHtml(text)}</div>`;
       const typingId = 'ai-typing-' + Date.now();
-      box.innerHTML += `<div id="${typingId}" class="mr-8 bg-white border border-slate-200 rounded-xl p-2.5 text-xs text-slate-500">${escapeHtml(aiCfg.agentName || 'তানভীর')} লিখছে...</div>`;
+      box.innerHTML += `<div id="${typingId}" class="mr-8 bg-white border border-slate-200 rounded-xl p-2.5 text-xs text-slate-500">${escapeHtml(aiCfg.agentName || 'তানভীর')} টাইপ করছেন...</div>`;
       box.scrollTop = box.scrollHeight;
 
       const pc = getPaymentConfig();
       const mb = getMysteryBoxConfig();
       const prof = readUserAiProfile();
+      updateConversationMemory(normalizeBanglaDigits(text).toLowerCase());
 
-      // Check if user provided an Order ID or 11-digit phone for real-time order tracking inside chat
+      // Check if user provided an Order ID (LB-..., LBB-..., MBX-...) or 11-digit phone for real-time order tracking
       let matchedOrder = null;
-      const oidMatch = text.toUpperCase().match(/(LBB|MBX)-[A-Z0-9-]+/);
+      const oidMatch = text.toUpperCase().match(/(LB|LBB|MBX)-[A-Z0-9-]+/);
       const phoneMatch = text.match(/01[3-9]\d{8}/);
       if (oidMatch) {
         try { matchedOrder = await DataService.findOrderForTracking(oidMatch[0], ''); } catch (_) {}
@@ -3715,16 +4206,18 @@
 
       const payload = {
         userMessage: text,
-        history: aiChatHistory.slice(-8),
+        history: aiChatHistory.slice(-10),
+        conversationMemory: aiConversationMemory,
         aiConfig: aiCfg,
         matchedOrder,
         userProfile: aiCfg.personalizeByBehavior !== false ? {
-          ...prof,
+          viewedCategories: prof.viewedCategories || [],
+          viewedNames: prof.viewedNames || [],
+          searches: prof.searches || [],
           currentRoute: state.route,
           currentProductId: state.route === 'product' ? state.routeParams.id : '',
           cartProductIds: state.cart.map(c => c.id),
-          wishlistIds: state.wishlist,
-          knownPhone: state.historyLookupPhone || ''
+          wishlistIds: state.wishlist
         } : { currentRoute: state.route },
         storeContext: {
           categories: state.categories.filter(c => c.isActive !== false).map(c => ({ slug: c.slug, nameBn: c.nameBn, nameEn: c.nameEn })),
@@ -3741,89 +4234,77 @@
             rocketNumber: (pc.methods.Rocket && pc.methods.Rocket.account) || state.settings.rocketNumber
           },
           mysteryBox: { enabled: mb.enabled !== false, boxPrice: mb.boxPrice, totalBoxes: mb.totalBoxes, soldCount: mb.soldCount },
-          products: getVisibleProducts().slice(0, 50).map(p => ({
-            id: p.id, name: p.name, brand: p.brand, category: p.category,
+          products: getVisibleProducts().slice(0, 120).map(p => ({
+            id: p.id, name: p.name, brand: p.brand, model: p.model || '', category: p.category,
             price: p.price, oldPrice: p.oldPrice || 0, stock: p.stock || 0,
-            condition: p.condition, warranty: p.warranty, specs: p.specs || {}
+            condition: p.condition, warranty: p.warranty, shortDesc: p.shortDesc || '',
+            specs: p.specs || {}, usedGrading: p.usedGrading || null,
+            variants: Array.isArray(p.variants) ? p.variants : [],
+            paymentRule: p.paymentRule || null
           }))
         }
       };
 
       const apiBase = String(aiCfg.apiBaseUrl || '').trim().replace(/\/+$/, '');
-      const aiEndpoint = apiBase ? `${apiBase}/api/ai-sales` : '/api/ai-sales';
+      const epPathRaw = String(aiCfg.apiEndpointPath || '/api/ai-sales').trim();
+      const epPath = epPathRaw.startsWith('/') ? epPathRaw : ('/' + epPathRaw);
+      const aiEndpoint = apiBase ? `${apiBase}${epPath}` : epPath;
+      const t0 = Date.now();
 
       try {
         let data = null;
+        let source = 'server';
         if (window.location.protocol === 'file:' && !apiBase) {
           data = runLocalSalesmanEngine(text, matchedOrder, aiCfg, pc, mb, prof);
+          source = 'local';
           document.getElementById(typingId)?.remove();
         } else {
-          const res = await fetch(aiEndpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          });
+          const timeoutMs = Math.max(4000, Math.min(45000, Number(aiCfg.timeoutMs || 20000)));
+          const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+          let res;
+          try {
+            res = await fetch(aiEndpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+              signal: ctrl ? ctrl.signal : undefined
+            });
+          } finally {
+            if (timer) clearTimeout(timer);
+          }
           const rawBody = await res.text();
           document.getElementById(typingId)?.remove();
 
           // Static host (e.g. GitHub Pages / Firebase Hosting) returns HTML 404/405 instead of /api/ai-sales JSON
           if (rawBody.trim().startsWith('<') || ((res.status === 404 || res.status === 405) && !rawBody.trim().startsWith('{'))) {
             data = runLocalSalesmanEngine(text, matchedOrder, aiCfg, pc, mb, prof);
+            source = 'local';
           } else {
             try {
               data = JSON.parse(rawBody || '{}');
             } catch {
-              box.innerHTML += `<div class="mr-5 bg-red-50 border border-red-200 rounded-xl p-2.5 text-xs text-red-700">AI সার্ভার থেকে সঠিক ডেটা পাওয়া যায়নি (${escapeHtml(res.statusText || 'Invalid JSON')})।</div>`;
+              trackAiEvent('api_error', { message: 'Invalid JSON response' });
+              box.innerHTML += `<div class="mr-5 bg-red-50 border border-red-200 rounded-xl p-2.5 text-xs text-red-700 space-y-1.5"><p>AI সার্ভার থেকে সঠিক ডেটা পাওয়া যায়নি (${escapeHtml(res.statusText || 'Invalid JSON')})।</p><button type="button" onclick="retryLocalSalesmanFromNotice(this, '${encodeURIComponent(text)}')" class="px-2.5 py-1 rounded bg-white border border-red-300 font-semibold text-[11px]">স্মার্ট অফলাইন উত্তর দেখুন</button></div>`;
               box.scrollTop = box.scrollHeight;
               return;
             }
             if (!res.ok) {
-              box.innerHTML += `<div class="mr-5 bg-red-50 border border-red-200 rounded-xl p-2.5 text-xs text-red-700">${escapeHtml(data.error || 'AI সার্ভার থেকে উত্তর পাওয়া যায়নি।')}</div>`;
+              trackAiEvent('api_error', { message: data.error || res.statusText || 'HTTP ' + res.status });
+              box.innerHTML += `<div class="mr-5 bg-red-50 border border-red-200 rounded-xl p-2.5 text-xs text-red-700 space-y-1.5"><p>${escapeHtml(data.error || 'AI সার্ভার থেকে উত্তর পাওয়া যায়নি।')}</p><button type="button" onclick="retryLocalSalesmanFromNotice(this, '${encodeURIComponent(text)}')" class="px-2.5 py-1 rounded bg-white border border-red-300 font-semibold text-[11px]">স্মার্ট অফলাইন উত্তর দেখুন</button></div>`;
               box.scrollTop = box.scrollHeight;
               return;
             }
           }
         }
 
-        aiChatHistory.push({ role: 'user', text });
-        const replyText = String(data.reply || 'জি বলুন, কীভাবে সাহায্য করতে পারি?');
-        aiChatHistory.push({ role: 'assistant', text: replyText });
-
-        let cardsHtml = '';
-        const recIds = Array.isArray(data.recommendedProductIds) ? data.recommendedProductIds : [];
-        const recProducts = recIds.map(id => state.products.find(p => p.id === id)).filter(Boolean).slice(0, 3);
-        if (recProducts.length) {
-          cardsHtml += `<div class="space-y-1.5 mt-1.5">` + recProducts.map(p => `
-            <div class="p-2 rounded-lg border border-slate-200 bg-slate-50 flex items-center gap-2">
-              <div class="w-11 h-10 rounded bg-white border overflow-hidden shrink-0 cursor-pointer" onclick="openProduct('${escapeHtml(p.id)}')">${renderImg((p.images && p.images[0]) || '', p.name, 'w-full h-full object-contain')}</div>
-              <div class="flex-1 min-w-0">
-                <p onclick="openProduct('${escapeHtml(p.id)}')" class="text-[11px] font-bold text-slate-900 truncate cursor-pointer hover:text-[#0E9A4D]">${escapeHtml(p.name)}</p>
-                <div class="flex items-center gap-1.5 text-[11px] tabular-nums">
-                  <strong class="text-[#0E9A4D]">${formatBDT(p.price)}</strong>
-                  ${p.oldPrice && p.oldPrice > p.price ? `<span class="text-[10px] text-slate-400 line-through">${formatBDT(p.oldPrice)}</span>` : ''}
-                  ${Number(p.stock || 0) <= 5 ? `<span class="text-[10px] text-red-600 font-semibold">· মাত্র ${p.stock}টি</span>` : ''}
-                </div>
-                <div class="flex gap-1.5 mt-1">
-                  ${aiCfg.allowInChatOrder !== false ? `<button type="button" onclick="openInChatOrderBox('${escapeHtml(p.id)}')" class="px-2 py-0.5 rounded bg-[#0E9A4D] text-white text-[10px] font-bold">⚡ এখনি অর্ডার</button>` : ''}
-                  <button type="button" onclick="addToCart('${escapeHtml(p.id)}', 1)" class="px-2 py-0.5 rounded border border-slate-300 bg-white text-slate-700 text-[10px] font-semibold">🛒 কার্ট</button>
-                </div>
-              </div>
-            </div>
-          `).join('') + `</div>`;
-        }
-
-        const cpnCode = String(data.suggestedCouponCode || '').trim();
-        const couponHtml = cpnCode ? `<div class="mt-1.5 p-2 rounded-lg bg-orange-50 border border-orange-200 flex items-center justify-between gap-2 text-[11px]"><span>🎟️ কুপন: <strong class="font-mono text-[#EA580C]">${escapeHtml(cpnCode)}</strong></span><button type="button" onclick="applyAiCoupon('${escapeHtml(cpnCode)}')" class="px-2 py-0.5 rounded bg-[#F97316] text-white font-bold">অ্যাপ্লাই</button></div>` : '';
-
-        box.innerHTML += `<div class="mr-4 bg-white border border-slate-200 rounded-xl p-2.5 text-xs text-slate-800 leading-relaxed shadow-xs"><div>${escapeHtml(replyText)}</div>${couponHtml}${cardsHtml}</div>`;
-        updateAssistantQuickChips(data.quickReplies);
-        if (aiCfg.allowInChatOrder !== false && data.openOrderFormForProductId) {
-          openInChatOrderBox(data.openOrderFormForProductId, data.orderDraftHint || {});
-        }
-        box.scrollTop = box.scrollHeight;
+        const respMs = Date.now() - t0;
+        renderAiSalesResponse(text, data, aiCfg, respMs, source);
       } catch (err) {
         document.getElementById(typingId)?.remove();
-        box.innerHTML += `<div class="mr-5 bg-red-50 border border-red-200 rounded-xl p-2.5 text-xs text-red-700">AI সার্ভারের সাথে সংযোগ করা যায়নি (${escapeHtml(err.message || 'Network error')})।</div>`;
+        const errMsg = err && err.name === 'AbortError' ? 'AI সার্ভার রেসপন্স টাইমআউট হয়েছে।' : (err && err.message ? err.message : 'Network error');
+        trackAiEvent('api_error', { message: errMsg });
+        box.innerHTML += `<div class="mr-5 bg-red-50 border border-red-200 rounded-xl p-2.5 text-xs text-red-700 space-y-1.5"><p>AI সার্ভারের সাথে সংযোগ করা যায়নি (${escapeHtml(errMsg)})।</p><button type="button" onclick="retryLocalSalesmanFromNotice(this, '${encodeURIComponent(text)}')" class="px-2.5 py-1 rounded bg-white border border-red-300 font-semibold text-[11px]">স্মার্ট অফলাইন উত্তর দেখুন</button></div>`;
         box.scrollTop = box.scrollHeight;
       }
     }
