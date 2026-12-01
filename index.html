@@ -2,8 +2,8 @@
 <html lang="bn">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Laptop Bazar BD  ল্যাপটপ ও গ্যাজেট শপ</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Laptop Bazar BD ল্যাপটপ ও গ্যাজেট শপ</title>
   <meta name="description" content="বাংলাদেশের বিশ্বস্ত নতুন ও প্রি-ওন্ড ল্যাপটপ, মোবাইল ও অ্যাক্সেসরিজ মার্কেটপ্লেস। ১৩% অ্যাডভান্স + ক্যাশ অন ডেলিভারি ও VIP মেম্বারশিপ ডিসকাউন্ট।" />
   <meta property="og:title" content="Laptop Bazar BD — বিশ্বস্ত ল্যাপটপ ও গ্যাজেট শপ" />
   <meta property="og:description" content="নতুন ও ৩২-পয়েন্ট কোয়ালিটি চেক করা প্রি-ওন্ড ল্যাপটপ — সারাদেশে দ্রুত কুরিয়ার ও VIP কার্ড সুবিধা।" />
@@ -54,7 +54,20 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
   <style>
-    body { font-family: 'Hind Siliguri', 'Inter', system-ui, sans-serif; }
+    html, body {
+      font-family: 'Hind Siliguri', 'Inter', system-ui, sans-serif;
+      max-width: 100%;
+      overflow-x: clip;
+      overscroll-behavior-x: none;
+      touch-action: pan-y;
+      -webkit-text-size-adjust: 100%;
+      -webkit-tap-highlight-color: transparent;
+    }
+    button, a, select, input, textarea { touch-action: manipulation; }
+    .overflow-x-auto { touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
+    @media (max-width: 767px) {
+      input, select, textarea { font-size: 16px !important; }
+    }
     .tabular-nums { font-variant-numeric: tabular-nums; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
@@ -62,6 +75,18 @@
     .animate-in { animation: fadeSlideUp 0.2s ease-out forwards; }
     @media print { .no-print { display: none !important; } body { background: #fff !important; color: #000 !important; } }
   </style>
+  <script>
+    (function () {
+      document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
+      document.addEventListener('gesturechange', function (e) { e.preventDefault(); }, { passive: false });
+      document.addEventListener('touchmove', function (e) {
+        if (e.touches && e.touches.length > 1) e.preventDefault();
+      }, { passive: false });
+      document.addEventListener('wheel', function (e) {
+        if (e.ctrlKey) e.preventDefault();
+      }, { passive: false });
+    })();
+  </script>
 <script src="/_aistudio-iframe.js?v=29045eb3"></script></head>
 <body class="bg-[#F8FAFC] text-[#0F172A] dark:bg-slate-950 dark:text-slate-100 antialiased min-h-screen flex flex-col">
   <div id="toast-container" class="no-print fixed top-4 right-4 z-[90] flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
@@ -461,20 +486,44 @@
       } catch (_) { return getDefaultSandboxDb(); }
     }
 
+    function mergeUserCollectionWithDefaults(col, rawList, defaults, settingsObj) {
+      const hidden = new Set(((settingsObj && settingsObj.hiddenDefaults && settingsObj.hiddenDefaults[col]) || []));
+      const map = new Map();
+      (defaults || []).forEach(item => {
+        const k = item.id || item.code || '';
+        if (k && !hidden.has(k)) map.set(k, item);
+      });
+      (rawList || []).forEach(item => {
+        const k = item && (item.id || item.code || '');
+        if (!k || hidden.has(k)) return;
+        const prev = map.get(k);
+        map.set(k, prev ? { ...prev, ...item } : item);
+      });
+      return Array.from(map.values());
+    }
+
     function applyDbToState(db) {
-      state.categories = (db.categories || DEFAULT_CATEGORIES).slice().sort((a, b) => (a.order || 99) - (b.order || 99));
-      state.brands = (db.brands || DEFAULT_BRANDS).slice().sort((a, b) => (a.order || 99) - (b.order || 99));
-      state.products = (db.products || DEFAULT_PRODUCTS).slice();
-      state.banners = (db.banners || DEFAULT_BANNERS).filter(b => b.isActive !== false);
-      state.homepageSections = (db.homepageSections || DEFAULT_SECTIONS).slice().sort((a, b) => (a.order || 99) - (b.order || 99));
-      state.coupons = (db.coupons || DEFAULT_COUPONS).slice();
-      state.settings = {
+      const mergedSettings = {
         ...DEFAULT_SETTINGS,
         ...(db.settings || {}),
         paymentConfig: { ...DEFAULT_PAYMENT_CONFIG, ...((db.settings && db.settings.paymentConfig) || {}) },
         membershipConfig: { ...DEFAULT_MEMBERSHIP_CONFIG, ...((db.settings && db.settings.membershipConfig) || {}) },
         aiSalesConfig: { ...DEFAULT_SETTINGS.aiSalesConfig, ...((db.settings && db.settings.aiSalesConfig) || {}) }
       };
+      state.settings = mergedSettings;
+      state.categories = mergeUserCollectionWithDefaults('categories', db.categories, DEFAULT_CATEGORIES, mergedSettings)
+        .filter(c => c.isActive !== false)
+        .sort((a, b) => (a.order || 99) - (b.order || 99));
+      state.brands = mergeUserCollectionWithDefaults('brands', db.brands, DEFAULT_BRANDS, mergedSettings)
+        .filter(b => b.isActive !== false)
+        .sort((a, b) => (a.order || 99) - (b.order || 99));
+      state.products = mergeUserCollectionWithDefaults('products', db.products, DEFAULT_PRODUCTS, mergedSettings)
+        .filter(p => p.isVisible !== false);
+      state.banners = mergeUserCollectionWithDefaults('banners', db.banners, DEFAULT_BANNERS, mergedSettings)
+        .filter(b => b.isActive !== false);
+      state.homepageSections = mergeUserCollectionWithDefaults('homepageSections', db.homepageSections, DEFAULT_SECTIONS, mergedSettings)
+        .sort((a, b) => (a.order || 99) - (b.order || 99));
+      state.coupons = mergeUserCollectionWithDefaults('coupons', db.coupons, DEFAULT_COUPONS, mergedSettings);
       state.orders = (db.orders || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       state.reviews = (db.reviews || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       state.productQuestions = (db.productQuestions || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -542,17 +591,28 @@
             try { fbDb.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch (_) {}
             fbStorage = firebase.storage();
             const cols = ['categories', 'brands', 'products', 'banners', 'homepageSections', 'coupons', 'orders', 'reviews', 'productQuestions', 'users', 'vendors', 'mysteryBoxOrders', 'returns', 'supportTickets', 'notifications', 'sellRequests', 'membershipRequests', 'members'];
+            const defaultMap = {
+              categories: DEFAULT_CATEGORIES,
+              brands: DEFAULT_BRANDS,
+              products: DEFAULT_PRODUCTS,
+              banners: DEFAULT_BANNERS,
+              homepageSections: DEFAULT_SECTIONS,
+              coupons: DEFAULT_COUPONS
+            };
             cols.forEach(c => {
               fbDb.collection(c).onSnapshot(snap => {
+                if (snap.metadata && snap.metadata.fromCache && snap.empty) return;
                 const list = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-                if (list.length || !['categories', 'products', 'coupons', 'homepageSections'].includes(c)) {
-                  const db = readLocalSandboxDb();
+                const db = readLocalSandboxDb();
+                if (defaultMap[c]) {
+                  db[c] = mergeUserCollectionWithDefaults(c, list, defaultMap[c], db.settings);
+                } else {
                   db[c] = list;
-                  localStorage.setItem(STORAGE_KEYS.DB, JSON.stringify(db));
-                  applyDbToState(db);
-                  renderHeaderAndBars();
-                  renderCurrentRoute();
                 }
+                localStorage.setItem(STORAGE_KEYS.DB, JSON.stringify(db));
+                applyDbToState(db);
+                renderHeaderAndBars();
+                renderCurrentRoute();
               }, () => { _fbCloudDisabled = true; });
             });
             const applyCloudSettingsDoc = (doc) => {
@@ -1371,7 +1431,8 @@
       }
 
       let couponDiscount = 0;
-      if (appliedCoupon && subtotal >= Number(appliedCoupon.minSpend || 0)) {
+      const minCouponAmt = Number((appliedCoupon && (appliedCoupon.minSpend ?? appliedCoupon.minOrderAmount)) || 0);
+      if (appliedCoupon && subtotal >= minCouponAmt) {
         couponDiscount = appliedCoupon.type === 'percent' ? Math.round((subtotal * Number(appliedCoupon.value || 0)) / 100) : Number(appliedCoupon.value || 0);
       }
 
@@ -1734,12 +1795,13 @@
     function applyCheckoutCoupon() {
       const code = (document.getElementById('co-coupon-input')?.value || '').trim().toUpperCase();
       if (!code) { state.checkout.appliedCoupon = null; renderCurrentRoute(); return; }
-      const c = state.coupons.find(x => (x.code || '').toUpperCase() === code && x.active !== false);
+      const c = state.coupons.find(x => (x.code || '').toUpperCase() === code && x.active !== false && x.isActive !== false);
       if (!c) { showToast('সঠিক কুপন কোড নয়', 'error'); return; }
       if (c.expiresAt && Number(c.expiresAt) < Date.now()) { showToast('কুপনটির মেয়াদ শেষ', 'error'); return; }
       if (c.usageLimit && Number(c.usedCount || 0) >= Number(c.usageLimit)) { showToast('কুপন ব্যবহারের সীমা শেষ হয়েছে', 'error'); return; }
       const sub = state.cart.reduce((s, i) => s + i.unitPrice * i.qty, 0);
-      if (sub < Number(c.minSpend || 0)) { showToast(`সর্বনিম্ন ${formatBDT(c.minSpend)} অর্ডার প্রয়োজন`, 'error'); return; }
+      const minAmt = Number(c.minSpend ?? c.minOrderAmount ?? 0);
+      if (sub < minAmt) { showToast(`সর্বনিম্ন ${formatBDT(minAmt)} অর্ডার প্রয়োজন`, 'error'); return; }
       state.checkout.appliedCoupon = c;
       showToast(`কুপন ${c.code} প্রয়োগ হয়েছে!`, 'success');
       renderCurrentRoute();
