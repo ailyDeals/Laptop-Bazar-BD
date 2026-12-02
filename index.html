@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Laptop Bazar BD ল্যাপটপ ও গ্যাজেট শপ</title>
+  <title>Laptop Bazar BD — বিশ্বস্ত ল্যাপটপ ও গ্যাজেট শপ</title>
   <meta name="description" content="বাংলাদেশের বিশ্বস্ত নতুন ও প্রি-ওন্ড ল্যাপটপ, মোবাইল ও অ্যাক্সেসরিজ মার্কেটপ্লেস। ১৩% অ্যাডভান্স + ক্যাশ অন ডেলিভারি ও VIP মেম্বারশিপ ডিসকাউন্ট।" />
   <meta property="og:title" content="Laptop Bazar BD — বিশ্বস্ত ল্যাপটপ ও গ্যাজেট শপ" />
   <meta property="og:description" content="নতুন ও ৩২-পয়েন্ট কোয়ালিটি চেক করা প্রি-ওন্ড ল্যাপটপ — সারাদেশে দ্রুত কুরিয়ার ও VIP কার্ড সুবিধা।" />
@@ -210,6 +210,7 @@
 
     const STORAGE_KEYS = {
       DB: 'lbb_sandbox_db_v1',
+      PING: 'lbb_sync_ping',
       CART: 'lbb_cart_v1',
       WISHLIST: 'lbb_wishlist_v1',
       COMPARE: 'lbb_compare_v1',
@@ -406,6 +407,7 @@
       filterBrand: 'all',
       filterCondition: 'all',
       filterSort: 'popular',
+      catalogPageSize: 24,
       cart: JSON.parse(localStorage.getItem(STORAGE_KEYS.CART) || '[]'),
       wishlist: JSON.parse(localStorage.getItem(STORAGE_KEYS.WISHLIST) || '[]'),
       compareIds: JSON.parse(localStorage.getItem(STORAGE_KEYS.COMPARE) || '[]'),
@@ -454,6 +456,54 @@
       voiceListening: false
     };
 
+    let _memDb = null;
+    function safeLocalSet(key, val) {
+      try { localStorage.setItem(key, val); return true; } catch (_) { return false; }
+    }
+    const LbbIdb = {
+      _dbPromise: null,
+      open() {
+        if (this._dbPromise) return this._dbPromise;
+        if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+        this._dbPromise = new Promise((resolve) => {
+          try {
+            const req = indexedDB.open('lbb_unlimited_db_v1', 1);
+            req.onupgradeneeded = () => {
+              const db = req.result;
+              if (!db.objectStoreNames.contains('collections')) db.createObjectStore('collections');
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(null);
+          } catch (_) { resolve(null); }
+        });
+        return this._dbPromise;
+      },
+      async loadDb() {
+        const idb = await this.open();
+        if (!idb) return null;
+        return new Promise((resolve) => {
+          try {
+            const tx = idb.transaction('collections', 'readonly');
+            const req = tx.objectStore('collections').get('db');
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => resolve(null);
+          } catch (_) { resolve(null); }
+        });
+      },
+      async saveDb(dbObj) {
+        const idb = await this.open();
+        if (!idb) return false;
+        return new Promise((resolve) => {
+          try {
+            const tx = idb.transaction('collections', 'readwrite');
+            tx.objectStore('collections').put(dbObj, 'db');
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+          } catch (_) { resolve(false); }
+        });
+      }
+    };
+
     function getDefaultSandboxDb() {
       return {
         categories: DEFAULT_CATEGORIES,
@@ -467,39 +517,142 @@
       };
     }
 
+    function normalizeStoredDb(p) {
+      const base = (p && typeof p === 'object') ? p : getDefaultSandboxDb();
+      if (!Array.isArray(base.products)) base.products = DEFAULT_PRODUCTS.slice();
+      if (!Array.isArray(base.categories) || !base.categories.length) base.categories = DEFAULT_CATEGORIES.slice();
+      if (!Array.isArray(base.coupons) || !base.coupons.length) base.coupons = DEFAULT_COUPONS.slice();
+      base.membershipRequests = Array.isArray(base.membershipRequests) ? base.membershipRequests : [];
+      base.members = Array.isArray(base.members) ? base.members : [];
+      base.settings = {
+        ...DEFAULT_SETTINGS,
+        ...(base.settings || {}),
+        membershipConfig: { ...DEFAULT_MEMBERSHIP_CONFIG, ...((base.settings && base.settings.membershipConfig) || {}) },
+        aiSalesConfig: { ...DEFAULT_SETTINGS.aiSalesConfig, ...((base.settings && base.settings.aiSalesConfig) || {}) }
+      };
+      return base;
+    }
+
+    async function initStorageDb() {
+      const fromIdb = await LbbIdb.loadDb();
+      if (fromIdb && typeof fromIdb === 'object') {
+        _memDb = normalizeStoredDb(fromIdb);
+        return _memDb;
+      }
+      let seed = null;
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.DB);
+        if (raw) seed = JSON.parse(raw);
+      } catch (_) {}
+      _memDb = normalizeStoredDb(seed);
+      await LbbIdb.saveDb(_memDb);
+      return _memDb;
+    }
+
     function readLocalSandboxDb() {
+      if (_memDb && typeof _memDb === 'object') return _memDb;
       try {
         const raw = localStorage.getItem(STORAGE_KEYS.DB);
         if (!raw) {
           const def = getDefaultSandboxDb();
-          localStorage.setItem(STORAGE_KEYS.DB, JSON.stringify(def));
+          _memDb = def;
+          safeLocalSet(STORAGE_KEYS.DB, JSON.stringify(def));
           return def;
         }
-        const p = JSON.parse(raw);
-        if (!Array.isArray(p.products) || p.products.length < 8) { p.products = DEFAULT_PRODUCTS.slice(); }
-        if (!Array.isArray(p.categories) || !p.categories.length) { p.categories = DEFAULT_CATEGORIES.slice(); }
-        if (!Array.isArray(p.coupons) || !p.coupons.length) { p.coupons = DEFAULT_COUPONS.slice(); }
-        p.membershipRequests = Array.isArray(p.membershipRequests) ? p.membershipRequests : [];
-        p.members = Array.isArray(p.members) ? p.members : [];
-        p.settings = { ...DEFAULT_SETTINGS, ...(p.settings || {}), membershipConfig: { ...DEFAULT_MEMBERSHIP_CONFIG, ...((p.settings && p.settings.membershipConfig) || {}) }, aiSalesConfig: { ...DEFAULT_SETTINGS.aiSalesConfig, ...((p.settings && p.settings.aiSalesConfig) || {}) } };
-        return p;
+        _memDb = normalizeStoredDb(JSON.parse(raw));
+        return _memDb;
       } catch (_) { return getDefaultSandboxDb(); }
+    }
+
+    async function writeLocalSandboxDb(nextDb, silent = false) {
+      _memDb = nextDb;
+      await LbbIdb.saveDb(nextDb);
+      try {
+        const json = JSON.stringify(nextDb);
+        if (json.length < 2500000) {
+          localStorage.setItem(STORAGE_KEYS.DB, json);
+        } else {
+          localStorage.removeItem(STORAGE_KEYS.DB);
+        }
+      } catch (_) {}
+      if (!silent) {
+        safeLocalSet(STORAGE_KEYS.PING, String(Date.now()));
+        notifySync();
+      }
+    }
+
+    function getItemKey(x) {
+      return x ? (x.orderId || x.ticketId || x.requestId || x.memberId || x.returnId || x.payoutId || x.vendorId || x.ticketNo || x.id || x.code || '') : '';
+    }
+    function mergeCollectionArrays(localArr, cloudArr, deletedIds = []) {
+      const delSet = new Set(Array.isArray(deletedIds) ? deletedIds : []);
+      const map = new Map();
+      (localArr || []).forEach(item => { const k = getItemKey(item); if (k && !delSet.has(k)) map.set(k, item); });
+      (cloudArr || []).forEach(item => {
+        const k = getItemKey(item);
+        if (!k || delSet.has(k)) return;
+        const prev = map.get(k);
+        if (!prev || Number(item.updatedAt || item.createdAt || 0) >= Number(prev.updatedAt || prev.createdAt || 0)) {
+          map.set(k, item);
+        }
+      });
+      return Array.from(map.values());
     }
 
     function mergeUserCollectionWithDefaults(col, rawList, defaults, settingsObj) {
       const hidden = new Set(((settingsObj && settingsObj.hiddenDefaults && settingsObj.hiddenDefaults[col]) || []));
+      const deleted = new Set(((settingsObj && settingsObj.deletedIds && settingsObj.deletedIds[col]) || []));
       const map = new Map();
       (defaults || []).forEach(item => {
         const k = item.id || item.code || '';
-        if (k && !hidden.has(k)) map.set(k, item);
+        if (k && !hidden.has(k) && !deleted.has(k)) map.set(k, item);
       });
       (rawList || []).forEach(item => {
         const k = item && (item.id || item.code || '');
-        if (!k || hidden.has(k)) return;
+        if (!k || hidden.has(k) || deleted.has(k)) return;
         const prev = map.get(k);
         map.set(k, prev ? { ...prev, ...item } : item);
       });
       return Array.from(map.values());
+    }
+
+    function normalizeUserBanner(b) {
+      return {
+        ...b,
+        title: b.title || b.titleBn || b.titleEn || 'সুপার বাজেট কর্পোরেট ল্যাপটপ ফেস্ট',
+        subtitle: b.subtitle || b.subtitleBn || b.subtitleEn || '',
+        targetLink: b.targetLink || (b.targetCategory ? `#/category/${b.targetCategory}` : '#/category/Laptop')
+      };
+    }
+    function normalizeUserSection(s) {
+      const rawKey = s.sectionKey || s.key || 'featured';
+      const sectionKey = rawKey === 'hot' ? 'hot_deals' : rawKey;
+      const enabled = s.enabled !== undefined ? s.enabled !== false : s.isActive !== false;
+      return {
+        ...s,
+        sectionKey,
+        title: s.title || s.titleBn || s.titleEn || sectionKey,
+        enabled
+      };
+    }
+    function normalizeUserCoupon(c) {
+      const active = c.active !== undefined ? c.active !== false : c.isActive !== false;
+      const minSpend = Number(c.minSpend ?? c.minOrderAmount ?? 0);
+      return { ...c, active, minSpend };
+    }
+    function normalizeUserMysteryBox(mbRaw) {
+      const mb = mbRaw || {};
+      const prizeStrings = Array.isArray(mb.prizes) && mb.prizes.length
+        ? mb.prizes.map(p => (typeof p === 'string' ? p : (p && p.title ? `${p.badge ? p.badge + ' ' : ''}${p.title}` : ''))).filter(Boolean)
+        : DEFAULT_MYSTERY_BOX.prizes.slice();
+      return {
+        ...DEFAULT_MYSTERY_BOX,
+        ...mb,
+        title: mb.title || mb.titleBn || DEFAULT_MYSTERY_BOX.title,
+        price: Number(mb.price ?? mb.boxPrice ?? 11),
+        limit: Number(mb.limit ?? mb.totalBoxes ?? 200),
+        prizes: prizeStrings
+      };
     }
 
     function applyDbToState(db) {
@@ -508,6 +661,7 @@
         ...(db.settings || {}),
         paymentConfig: { ...DEFAULT_PAYMENT_CONFIG, ...((db.settings && db.settings.paymentConfig) || {}) },
         membershipConfig: { ...DEFAULT_MEMBERSHIP_CONFIG, ...((db.settings && db.settings.membershipConfig) || {}) },
+        mysteryBox: normalizeUserMysteryBox(db.settings && db.settings.mysteryBox),
         aiSalesConfig: { ...DEFAULT_SETTINGS.aiSalesConfig, ...((db.settings && db.settings.aiSalesConfig) || {}) }
       };
       state.settings = mergedSettings;
@@ -518,12 +672,17 @@
         .filter(b => b.isActive !== false)
         .sort((a, b) => (a.order || 99) - (b.order || 99));
       state.products = mergeUserCollectionWithDefaults('products', db.products, DEFAULT_PRODUCTS, mergedSettings)
-        .filter(p => p.isVisible !== false);
+        .filter(p => p.isVisible !== false)
+        .sort((a, b) => Number(b.createdAt || b.updatedAt || 0) - Number(a.createdAt || a.updatedAt || 0));
       state.banners = mergeUserCollectionWithDefaults('banners', db.banners, DEFAULT_BANNERS, mergedSettings)
-        .filter(b => b.isActive !== false);
-      state.homepageSections = mergeUserCollectionWithDefaults('homepageSections', db.homepageSections, DEFAULT_SECTIONS, mergedSettings)
+        .map(normalizeUserBanner)
+        .filter(b => b.isActive !== false)
         .sort((a, b) => (a.order || 99) - (b.order || 99));
-      state.coupons = mergeUserCollectionWithDefaults('coupons', db.coupons, DEFAULT_COUPONS, mergedSettings);
+      state.homepageSections = mergeUserCollectionWithDefaults('homepageSections', db.homepageSections, DEFAULT_SECTIONS, mergedSettings)
+        .map(normalizeUserSection)
+        .sort((a, b) => (a.order || 99) - (b.order || 99));
+      state.coupons = mergeUserCollectionWithDefaults('coupons', db.coupons, DEFAULT_COUPONS, mergedSettings)
+        .map(normalizeUserCoupon);
       state.orders = (db.orders || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       state.reviews = (db.reviews || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       state.productQuestions = (db.productQuestions || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -542,23 +701,23 @@
     let _fbCloudDisabled = false;
     const syncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('lbb_realtime_sync') : null;
     function notifySync() { try { if (syncChannel) syncChannel.postMessage({ type: 'db_updated', ts: Date.now() }); } catch (_) {} }
+    async function refreshStoreFromLocalDb() {
+      await initStorageDb();
+      applyDbToState(readLocalSandboxDb());
+      renderHeaderAndBars();
+      renderCurrentRoute();
+      if (state.assistantOpen) renderAssistantMessages();
+    }
     if (syncChannel) {
-      syncChannel.onmessage = () => {
-        applyDbToState(readLocalSandboxDb());
-        renderHeaderAndBars();
-        renderCurrentRoute();
-        if (state.assistantOpen) renderAssistantMessages();
-      };
+      syncChannel.onmessage = () => { refreshStoreFromLocalDb(); };
     }
     window.addEventListener('storage', (e) => {
-      if (e.key === STORAGE_KEYS.DB) {
-        applyDbToState(readLocalSandboxDb());
-        renderHeaderAndBars();
-        renderCurrentRoute();
+      if (e.key === STORAGE_KEYS.DB || e.key === STORAGE_KEYS.PING) {
+        refreshStoreFromLocalDb();
       }
     });
 
-    function withTimeout(p, ms = 3000) {
+    function withTimeout(p, ms = 6000) {
       return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
     }
     async function compressImageToDataUrl(file, maxW = 720, quality = 0.72) {
@@ -583,6 +742,7 @@
 
     const DataService = {
       async init() {
+        await initStorageDb();
         applyDbToState(readLocalSandboxDb());
         if (IS_FIREBASE_CONFIGURED && typeof firebase !== 'undefined') {
           try {
@@ -600,22 +760,27 @@
               coupons: DEFAULT_COUPONS
             };
             cols.forEach(c => {
-              fbDb.collection(c).onSnapshot(snap => {
+              fbDb.collection(c).onSnapshot(async snap => {
                 if (snap.metadata && snap.metadata.fromCache && snap.empty) return;
                 const list = snap.docs.map(d => ({ ...d.data(), id: d.id }));
                 const db = readLocalSandboxDb();
+                const deletedMap = (db.settings && db.settings.deletedIds) || {};
+                const merged = mergeCollectionArrays(db[c] || [], list, deletedMap[c]);
                 if (defaultMap[c]) {
-                  db[c] = mergeUserCollectionWithDefaults(c, list, defaultMap[c], db.settings);
+                  db[c] = mergeUserCollectionWithDefaults(c, merged, defaultMap[c], db.settings);
                 } else {
-                  db[c] = list;
+                  db[c] = merged;
                 }
-                localStorage.setItem(STORAGE_KEYS.DB, JSON.stringify(db));
+                await writeLocalSandboxDb(db, true);
                 applyDbToState(db);
                 renderHeaderAndBars();
                 renderCurrentRoute();
-              }, () => { _fbCloudDisabled = true; });
+              }, (err) => {
+                const code = String((err && err.code) || '');
+                if (code === 'not-found' || code === 'permission-denied' || code === 'unauthenticated') _fbCloudDisabled = true;
+              });
             });
-            const applyCloudSettingsDoc = (doc) => {
+            const applyCloudSettingsDoc = async (doc) => {
               if (!doc || !doc.exists) return;
               const cloudData = doc.data() || {};
               const db = readLocalSandboxDb();
@@ -623,14 +788,14 @@
               const nextTs = Number(cloudData.settingsUpdatedAt || cloudData.updatedAt || 0);
               if (nextTs >= curTs || curTs === 0) {
                 db.settings = { ...(db.settings || {}), ...cloudData };
-                localStorage.setItem(STORAGE_KEYS.DB, JSON.stringify(db));
+                await writeLocalSandboxDb(db, true);
                 applyDbToState(db);
                 renderHeaderAndBars();
                 renderCurrentRoute();
               }
             };
-            fbDb.collection('settings').doc('siteConfig').onSnapshot(applyCloudSettingsDoc);
-            fbDb.collection('settings').doc('storeConfig').onSnapshot(applyCloudSettingsDoc);
+            fbDb.collection('settings').doc('siteConfig').onSnapshot(applyCloudSettingsDoc, () => {});
+            fbDb.collection('settings').doc('storeConfig').onSnapshot(applyCloudSettingsDoc, () => {});
           } catch (_) { _fbCloudDisabled = true; }
         }
       },
@@ -644,11 +809,10 @@
           if (idx >= 0) db[col][idx] = { ...data, id: docId };
           else db[col].unshift({ ...data, id: docId });
         }
-        localStorage.setItem(STORAGE_KEYS.DB, JSON.stringify(db));
+        await writeLocalSandboxDb(db, false);
         applyDbToState(db);
-        notifySync();
         if (IS_FIREBASE_CONFIGURED && fbDb && !_fbCloudDisabled) {
-          try { await withTimeout(fbDb.collection(col).doc(String(docId)).set(data, { merge: true }), 2500); } catch (_) {}
+          try { await withTimeout(fbDb.collection(col).doc(String(docId)).set(data, { merge: true }), 6000); } catch (_) {}
         }
       },
       async uploadFile(file, folder = 'uploads') {
@@ -973,10 +1137,13 @@
 
           <!-- Dynamic Homepage Sections -->
           ${state.homepageSections.filter(s => s.enabled !== false).map(sec => {
+            const sk = sec.sectionKey || sec.key || 'featured';
             let list = visibleProducts;
-            if (sec.sectionKey === 'hot_deals') list = visibleProducts.filter(p => p.isHot);
-            else if (sec.sectionKey === 'popular') list = visibleProducts.filter(p => p.isPopular);
-            else if (sec.sectionKey === 'featured') list = visibleProducts.filter(p => p.isFeatured);
+            if (sk === 'hot_deals' || sk === 'hot') list = visibleProducts.filter(p => p.isHot);
+            else if (sk === 'popular') list = visibleProducts.filter(p => p.isPopular);
+            else if (sk === 'featured') list = visibleProducts.filter(p => p.isFeatured);
+            else if (sk === 'flash_sale') list = visibleProducts.filter(p => p.isHot || Number(p.oldPrice || 0) > Number(p.price || 0));
+            else if (sk === 'refurbished') list = visibleProducts.filter(p => p.condition === 'Used' || p.condition === 'Refurbished');
             list = list.slice(0, Number(sec.limit || 8));
             if (!list.length) return '';
             return `
@@ -1008,7 +1175,10 @@
       });
       if (state.filterSort === 'price_asc') filtered.sort((a, b) => a.price - b.price);
       else if (state.filterSort === 'price_desc') filtered.sort((a, b) => b.price - a.price);
-      else if (state.filterSort === 'newest') filtered.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      else if (state.filterSort === 'newest') filtered.sort((a, b) => Number(b.createdAt || b.updatedAt || 0) - Number(a.createdAt || a.updatedAt || 0));
+
+      const pageLimit = Number(state.catalogPageSize || 24);
+      const shown = filtered.slice(0, pageLimit);
 
       return `
         <div class="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-5">
@@ -1018,16 +1188,17 @@
               <p class="text-xs text-slate-500 font-mono">${filtered.length} টি পণ্য পাওয়া গেছে</p>
             </div>
             <div class="flex flex-wrap gap-2 text-xs">
-              <select onchange="state.filterBrand=this.value; renderCurrentRoute();" class="h-9 px-2.5 rounded-xl border dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+              <select onchange="state.filterBrand=this.value; state.catalogPageSize=24; renderCurrentRoute();" class="h-9 px-2.5 rounded-xl border dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
                 <option value="all">সব ব্র্যান্ড</option>
                 ${state.brands.map(b => `<option value="${escapeHtml(b.name)}" ${state.filterBrand === b.name ? 'selected' : ''}>${escapeHtml(b.name)}</option>`).join('')}
               </select>
-              <select onchange="state.filterCondition=this.value; renderCurrentRoute();" class="h-9 px-2.5 rounded-xl border dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+              <select onchange="state.filterCondition=this.value; state.catalogPageSize=24; renderCurrentRoute();" class="h-9 px-2.5 rounded-xl border dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
                 <option value="all">সব অবস্থা</option>
                 <option value="New" ${state.filterCondition === 'New' ? 'selected' : ''}>New</option>
                 <option value="Used" ${state.filterCondition === 'Used' ? 'selected' : ''}>Used</option>
+                <option value="Refurbished" ${state.filterCondition === 'Refurbished' ? 'selected' : ''}>Refurbished</option>
               </select>
-              <select onchange="state.filterSort=this.value; renderCurrentRoute();" class="h-9 px-2.5 rounded-xl border dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+              <select onchange="state.filterSort=this.value; state.catalogPageSize=24; renderCurrentRoute();" class="h-9 px-2.5 rounded-xl border dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
                 <option value="popular" ${state.filterSort === 'popular' ? 'selected' : ''}>জনপ্রিয়</option>
                 <option value="price_asc" ${state.filterSort === 'price_asc' ? 'selected' : ''}>দাম: কম থেকে বেশি</option>
                 <option value="price_desc" ${state.filterSort === 'price_desc' ? 'selected' : ''}>দাম: বেশি থেকে কম</option>
@@ -1035,7 +1206,10 @@
               </select>
             </div>
           </div>
-          ${filtered.length ? `<div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">${filtered.map(renderProductCard).join('')}</div>` : `<div class="bg-white dark:bg-slate-900 rounded-2xl border p-12 text-center space-y-3"><p class="text-base font-bold">এই ফিল্টারে কোনো পণ্য পাওয়া যায়নি</p><button onclick="state.searchQuery=''; state.filterBrand='all'; state.filterCondition='all'; navigate('category','all');" class="h-9 px-4 rounded-xl bg-[#0E9A4D] text-white text-xs font-bold">সব ফিল্টার রিসেট করুন</button></div>`}
+          ${shown.length ? `
+            <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">${shown.map(renderProductCard).join('')}</div>
+            ${filtered.length > shown.length ? `<div class="pt-2 text-center"><button type="button" onclick="state.catalogPageSize=(state.catalogPageSize||24)+24; renderCurrentRoute();" class="h-10 px-6 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-[#0E9A4D] text-white text-xs sm:text-sm font-bold transition-colors">আরও পণ্য লোড করুন (${filtered.length - shown.length} টি বাকি)</button></div>` : ''}
+          ` : `<div class="bg-white dark:bg-slate-900 rounded-2xl border p-12 text-center space-y-3"><p class="text-base font-bold">এই ফিল্টারে কোনো পণ্য পাওয়া যায়নি</p><button onclick="state.searchQuery=''; state.filterBrand='all'; state.filterCondition='all'; state.catalogPageSize=24; navigate('category','all');" class="h-9 px-4 rounded-xl bg-[#0E9A4D] text-white text-xs font-bold">সব ফিল্টার রিসেট করুন</button></div>`}
         </div>
       `;
     }
@@ -1993,6 +2167,7 @@
     function handleSearchSubmit(e) {
       e.preventDefault();
       state.searchQuery = document.getElementById('global-search-input')?.value || '';
+      state.catalogPageSize = 24;
       navigate('category', 'all');
     }
 
@@ -2237,7 +2412,7 @@
       });
       const db = readLocalSandboxDb();
       if (Array.isArray(db.aiAnalytics) && db.aiAnalytics.length) db.aiAnalytics[0].convertedOrder = true;
-      localStorage.setItem(STORAGE_KEYS.DB, JSON.stringify(db));
+      await writeLocalSandboxDb(db, true);
       showToast(`চ্যাট থেকে অর্ডার সম্পন্ন: ${ord.orderId}`, 'success');
       renderAssistantMessages();
     }
@@ -2333,7 +2508,7 @@
         db.aiAnalytics = Array.isArray(db.aiAnalytics) ? db.aiAnalytics : [];
         db.aiAnalytics.unshift({ ts: Date.now(), query: text, recommendedIds: recIds, responseTimeMs: result.responseTimeMs || (Date.now() - t0), convertedOrder: false });
         db.aiAnalytics = db.aiAnalytics.slice(0, 100);
-        localStorage.setItem(STORAGE_KEYS.DB, JSON.stringify(db));
+        await writeLocalSandboxDb(db, true);
       } catch (_) {}
 
       renderAssistantMessages();
@@ -2429,7 +2604,10 @@
     function navigate(route, param = '') {
       state.route = route;
       state.routeParam = param;
-      if (route === 'category') state.selectedCategory = param || 'all';
+      if (route === 'category') {
+        state.selectedCategory = param || 'all';
+        state.catalogPageSize = 24;
+      }
       const targetHash = param ? `#/${route}/${encodeURIComponent(param)}` : (route === 'home' ? '#/' : `#/${route}`);
       if (window.location.hash !== targetHash) window.location.hash = targetHash;
       renderHeaderAndBars();
@@ -2442,7 +2620,10 @@
       const r = parts[0] || 'home';
       state.route = r === '' ? 'home' : r;
       state.routeParam = parts.slice(1).join('/');
-      if (state.route === 'category') state.selectedCategory = state.routeParam || 'all';
+      if (state.route === 'category') {
+        state.selectedCategory = state.routeParam || 'all';
+        state.catalogPageSize = 24;
+      }
       renderHeaderAndBars();
       renderCurrentRoute();
     }
