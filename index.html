@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Laptop Bazar BD — বিশ্বস্ত ল্যাপটপ ও গ্যাজেট শপ</title>
+  <title>Laptop Bazar BD ল্যাপটপ ও গ্যাজেট শপ</title>
   <meta name="description" content="বাংলাদেশের বিশ্বস্ত নতুন ও প্রি-ওন্ড ল্যাপটপ, মোবাইল ও অ্যাক্সেসরিজ মার্কেটপ্লেস। ১৩% অ্যাডভান্স + ক্যাশ অন ডেলিভারি ও VIP মেম্বারশিপ ডিসকাউন্ট।" />
   <meta property="og:title" content="Laptop Bazar BD — বিশ্বস্ত ল্যাপটপ ও গ্যাজেট শপ" />
   <meta property="og:description" content="নতুন ও ৩২-পয়েন্ট কোয়ালিটি চেক করা প্রি-ওন্ড ল্যাপটপ — সারাদেশে দ্রুত কুরিয়ার ও VIP কার্ড সুবিধা।" />
@@ -87,7 +87,7 @@
       }, { passive: false });
     })();
   </script>
-<script src="/_aistudio-iframe.js?v=29045eb3"></script></head>
+</head>
 <body class="bg-[#F8FAFC] text-[#0F172A] dark:bg-slate-950 dark:text-slate-100 antialiased min-h-screen flex flex-col">
   <div id="toast-container" class="no-print fixed top-4 right-4 z-[90] flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
   <div id="global-loader" class="no-print hidden fixed inset-0 z-[80] bg-slate-950/35 backdrop-blur-sm items-center justify-center">
@@ -234,26 +234,27 @@
     };
 
     const DEFAULT_CATEGORIES = [
-      { id: 'cat_laptop', nameEn: 'Laptop', nameBn: 'ল্যাপটপ', slug: 'Laptop', icon: '💻', order: 1, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } },
-      { id: 'cat_computer', nameEn: 'Computer', nameBn: 'কম্পিউটার', slug: 'Computer', icon: '🖥', order: 2, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } },
-      { id: 'cat_electronics', nameEn: 'Electronics', nameBn: 'ইলেকট্রনিক্স', slug: 'Electronics', icon: '🔌', order: 3, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } },
-      { id: 'cat_mobile', nameEn: 'Mobile', nameBn: 'মোবাইল', slug: 'Mobile', icon: '📱', order: 4, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } },
-      { id: 'cat_accessories', nameEn: 'Accessories', nameBn: 'অ্যাক্সেসরিজ', slug: 'Accessories', icon: '⌨', order: 5, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } },
-      { id: 'cat_security', nameEn: 'Security', nameBn: 'সিকিউরিটি', slug: 'Security', icon: '📷', order: 6, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } },
-      { id: 'cat_household', nameEn: 'Household', nameBn: 'গৃহস্থালি', slug: 'Household', icon: '🏠', order: 7, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } },
-      { id: 'cat_carbike', nameEn: 'Car & Bike', nameBn: 'গাড়ি ও বাইক', slug: 'Car & Bike', icon: '🏍', order: 8, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } }
+      { id: 'cat-laptop', nameEn: 'Laptop', nameBn: 'ল্যাপটপ', slug: 'Laptop', icon: '💻', order: 1, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } },
+      { id: 'cat-computer', nameEn: 'Computer', nameBn: 'কম্পিউটার', slug: 'Computer', icon: '🖥', order: 2, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } },
+      { id: 'cat-electronics', nameEn: 'Electronics', nameBn: 'ইলেকট্রনিক্স', slug: 'Electronics', icon: '🔌', order: 3, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } },
+      { id: 'cat-mobile', nameEn: 'Mobile', nameBn: 'মোবাইল', slug: 'Mobile', icon: '📱', order: 4, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } },
+      { id: 'cat-accessories', nameEn: 'Accessories', nameBn: 'অ্যাক্সেসরিজ', slug: 'Accessories', icon: '⌨', order: 5, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } },
+      { id: 'cat-security', nameEn: 'Security', nameBn: 'সিকিউরিটি', slug: 'Security', icon: '📷', order: 6, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } },
+      { id: 'cat-household', nameEn: 'Household', nameBn: 'গৃহস্থালি', slug: 'Household', icon: '🏠', order: 7, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } },
+      { id: 'cat-carbike', nameEn: 'Car & Bike', nameBn: 'গাড়ি ও বাইক', slug: 'Car & Bike', icon: '🏍', order: 8, paymentRule: { mode: 'inherit', customAdvancePercent: 13 } }
     ];
 
     const DEFAULT_BRANDS = [
-      { id: 'b_hp', name: 'HP', country: 'USA', order: 1 },
-      { id: 'b_lenovo', name: 'Lenovo', country: 'China', order: 2 },
-      { id: 'b_dell', name: 'Dell', country: 'USA', order: 3 },
-      { id: 'b_apple', name: 'Apple', country: 'USA', order: 4 },
-      { id: 'b_asus', name: 'ASUS', country: 'Taiwan', order: 5 },
-      { id: 'b_samsung', name: 'Samsung', country: 'South Korea', order: 6 },
-      { id: 'b_xiaomi', name: 'Xiaomi', country: 'China', order: 7 },
-      { id: 'b_hikvision', name: 'Hikvision', country: 'Global', order: 8 },
-      { id: 'b_baseus', name: 'Baseus', country: 'Global', order: 9 }
+      { id: 'brd-hp', name: 'HP', country: 'USA', order: 1 },
+      { id: 'brd-lenovo', name: 'Lenovo', country: 'China', order: 2 },
+      { id: 'brd-dell', name: 'Dell', country: 'USA', order: 3 },
+      { id: 'brd-apple', name: 'Apple', country: 'USA', order: 4 },
+      { id: 'brd-asus', name: 'ASUS', country: 'Taiwan', order: 5 },
+      { id: 'brd-acer', name: 'Acer', country: 'Taiwan', order: 5 },
+      { id: 'brd-samsung', name: 'Samsung', country: 'South Korea', order: 6 },
+      { id: 'brd-xiaomi', name: 'Xiaomi', country: 'China', order: 7 },
+      { id: 'brd-hikvision', name: 'Hikvision', country: 'Global', order: 8 },
+      { id: 'brd-baseus', name: 'Baseus', country: 'Global', order: 9 }
     ];
 
     const DEFAULT_PRODUCTS = [
@@ -264,7 +265,7 @@
       { id: 'prod-macbook-air-m1', name: 'Apple MacBook Air M1 8GB Unified RAM 256GB SSD 13.3" Retina Display Space Gray', brand: 'Apple', model: 'MacBook Air M1', category: 'Laptop', price: 82500, oldPrice: 92000, condition: 'Used', stock: 6, lowStockThreshold: 2, sku: 'LBB-MBAM1', warehouseId: 'wh-dhaka-main', vendorId: 'platform', warranty: '১৫ দিনের রিপ্লেসমেন্ট + ১ বছরের সার্ভিস ওয়ারেন্টি', rating: 4.9, reviewCount: 33, shortDesc: 'সুপার ফাস্ট Apple M1 চিপ, ১৫+ ঘণ্টা ব্যাটারি ব্যাকআপ ও Retina ডিসপ্লে।', images: ['https://cdn.dummyjson.com/product-images/laptops/apple-macbook-pro-14-inch-space-grey/thumbnail.webp', 'https://cdn.dummyjson.com/product-images/laptops/huawei-matebook-x-pro/thumbnail.webp'], specs: { Processor: 'Apple M1 (8-Core)', RAM: '8GB Unified', SSD: '256GB NVMe', Display: '13.3" Retina', Graphics: '7-Core GPU', Warranty: '15 Days Replacement + 1 Yr Service' }, variants: [{ id: 'v-8-256', label: '8GB / 256GB Space Gray', price: 82500, stock: 6 }], usedGrading: { batteryHealth: '92% (Cycle Count < 110)', physicalCondition: '9.8/10 Scratchless', displayCondition: 'True Tone Retina 10/10', keyboardCondition: 'Magic Keyboard 10/10', testingReport: 'Apple Diagnostics Passed' }, paymentRule: { mode: 'inherit', customAdvancePercent: 13 }, isHot: true, isPopular: true, isFeatured: true, isVisible: true, createdAt: 1730000012000 },
       { id: 'prod-asus-vivobook-15', name: 'ASUS VivoBook 15 Core i5 12th Gen 8GB RAM 512GB NVMe SSD 15.6" FHD Laptop', brand: 'ASUS', model: 'VivoBook 15 X1502', category: 'Laptop', price: 58900, oldPrice: 64500, condition: 'New', stock: 14, lowStockThreshold: 4, sku: 'LBB-ASVB15', warehouseId: 'wh-dhaka-main', vendorId: 'platform', warranty: '২ বছরের অফিশিয়াল ব্র্যান্ড ওয়ারেন্টি', rating: 4.7, reviewCount: 14, shortDesc: 'অফিসিয়াল ব্র্যান্ড-নিউ ASUS VivoBook 15 ইনটেল ১২তম জেন প্রসেসর।', images: ['https://cdn.dummyjson.com/product-images/laptops/asus-zenbook-pro-dual-screen-laptop/thumbnail.webp', 'https://cdn.dummyjson.com/product-images/laptops/new-dell-xps-13-9300-laptop/thumbnail.webp'], specs: { Processor: 'Intel Core i5-1235U', RAM: '8GB DDR4', SSD: '512GB NVMe', Display: '15.6" FHD', Graphics: 'Intel Iris Xe', Warranty: '2 Years Official Warranty' }, variants: [{ id: 'v-8-512', label: '8GB / 512GB Quiet Blue', price: 58900, stock: 14 }], usedGrading: null, paymentRule: { mode: 'inherit', customAdvancePercent: 13 }, isHot: false, isPopular: true, isFeatured: true, isVisible: true, createdAt: 1730000011000 },
       { id: 'prod-lenovo-ideapad-slim-3', name: 'Lenovo IdeaPad Slim 3 Ryzen 5 7520U 8GB LPDDR5 512GB SSD 15.6" FHD Laptop', brand: 'Lenovo', model: 'IdeaPad Slim 3', category: 'Laptop', price: 54500, oldPrice: 59900, condition: 'New', stock: 11, lowStockThreshold: 4, sku: 'LBB-LIPS3', warehouseId: 'wh-dhaka-main', vendorId: 'platform', warranty: '২ বছরের অফিশিয়াল ব্র্যান্ড ওয়ারেন্টি', rating: 4.8, reviewCount: 12, shortDesc: 'ছাত্র-ছাত্রী ও ফ্রিল্যান্সিং কাজের জন্য হালকা ও শক্তিশালী Lenovo IdeaPad Slim 3।', images: ['https://cdn.dummyjson.com/product-images/laptops/lenovo-yoga-920/thumbnail.webp', 'https://cdn.dummyjson.com/product-images/laptops/huawei-matebook-x-pro/thumbnail.webp'], specs: { Processor: 'AMD Ryzen 5 7520U', RAM: '8GB LPDDR5', SSD: '512GB NVMe', Display: '15.6" FHD', Graphics: 'Radeon 610M', Warranty: '2 Years Official Warranty' }, variants: [{ id: 'v-8-512', label: '8GB / 512GB Arctic Grey', price: 54500, stock: 11 }], usedGrading: null, paymentRule: { mode: 'inherit', customAdvancePercent: 13 }, isHot: false, isPopular: true, isFeatured: false, isVisible: true, createdAt: 1730000010000 },
-      { id: 'prod-acer-aspire-5', name: 'Acer Aspire 5 Core i5 13th Gen 16GB RAM 512GB SSD 15.6" FHD Laptop', brand: 'ASUS', model: 'Aspire 5 A515-58P', category: 'Laptop', price: 66900, oldPrice: 73500, condition: 'New', stock: 8, lowStockThreshold: 3, sku: 'LBB-ACA5', warehouseId: 'wh-dhaka-main', vendorId: 'platform', warranty: '২ বছরের অফিশিয়াল ব্র্যান্ড ওয়ারেন্টি', rating: 4.8, reviewCount: 10, shortDesc: '১৩তম জেন Intel Core i5 ও ১৬জিবি DDR5 র‍্যামযুক্ত লেটেস্ট Acer Aspire 5।', images: ['https://cdn.dummyjson.com/product-images/laptops/new-dell-xps-13-9300-laptop/thumbnail.webp', 'https://cdn.dummyjson.com/product-images/laptops/asus-zenbook-pro-dual-screen-laptop/thumbnail.webp'], specs: { Processor: 'Intel Core i5-1335U', RAM: '16GB LPDDR5', SSD: '512GB NVMe', Display: '15.6" FHD IPS', Graphics: 'Intel Iris Xe', Warranty: '2 Years Official Warranty' }, variants: [{ id: 'v-16-512', label: '16GB / 512GB Steel Gray', price: 66900, stock: 8 }], usedGrading: null, paymentRule: { mode: 'inherit', customAdvancePercent: 13 }, isHot: true, isPopular: true, isFeatured: true, isVisible: true, createdAt: 1730000009000 },
+      { id: 'prod-acer-aspire-5', name: 'Acer Aspire 5 Core i5 13th Gen 16GB RAM 512GB SSD 15.6" FHD Laptop', brand: 'Acer', model: 'Aspire 5 A515-58P', category: 'Laptop', price: 66900, oldPrice: 73500, condition: 'New', stock: 8, lowStockThreshold: 3, sku: 'LBB-ACA5', warehouseId: 'wh-dhaka-main', vendorId: 'platform', warranty: '২ বছরের অফিশিয়াল ব্র্যান্ড ওয়ারেন্টি', rating: 4.8, reviewCount: 10, shortDesc: '১৩তম জেন Intel Core i5 ও ১৬জিবি DDR5 র‍্যামযুক্ত লেটেস্ট Acer Aspire 5।', images: ['https://cdn.dummyjson.com/product-images/laptops/new-dell-xps-13-9300-laptop/thumbnail.webp', 'https://cdn.dummyjson.com/product-images/laptops/asus-zenbook-pro-dual-screen-laptop/thumbnail.webp'], specs: { Processor: 'Intel Core i5-1335U', RAM: '16GB LPDDR5', SSD: '512GB NVMe', Display: '15.6" FHD IPS', Graphics: 'Intel Iris Xe', Warranty: '2 Years Official Warranty' }, variants: [{ id: 'v-16-512', label: '16GB / 512GB Steel Gray', price: 66900, stock: 8 }], usedGrading: null, paymentRule: { mode: 'inherit', customAdvancePercent: 13 }, isHot: true, isPopular: true, isFeatured: true, isVisible: true, createdAt: 1730000009000 },
       { id: 'prod-pc-ryzen-workstation', name: 'Ryzen 5 5600G Complete Desktop PC Set 16GB RAM 512GB NVMe + 22" IPS Monitor', brand: 'ASUS', model: 'ProStation R5', category: 'Computer', price: 38500, oldPrice: 43000, condition: 'New', stock: 10, lowStockThreshold: 3, sku: 'LBB-PCR5G', warehouseId: 'wh-dhaka-main', vendorId: 'platform', warranty: '৩ বছরের পার্টস ওয়ারেন্টি', rating: 4.9, reviewCount: 11, shortDesc: 'ফ্রিল্যান্সিং, অফিস ও গ্রাফিক্স কাজের জন্য রেডি কমপ্লিট ডেস্কটপ পিসি প্যাকেজ।', images: ['https://cdn.dummyjson.com/product-images/laptops/asus-zenbook-pro-dual-screen-laptop/thumbnail.webp'], specs: { Processor: 'AMD Ryzen 5 5600G', RAM: '16GB 3200MHz', SSD: '512GB NVMe', Display: '22" Borderless IPS', Warranty: '3 Years Parts Warranty' }, variants: [{ id: 'v-pc-16', label: '16GB / 512GB + 22" Monitor', price: 38500, stock: 10 }], usedGrading: null, paymentRule: { mode: 'inherit', customAdvancePercent: 13 }, isHot: true, isPopular: true, isFeatured: true, isVisible: true, createdAt: 1730000008000 },
       { id: 'prod-iphone-x-64', name: 'Apple iPhone X / XS 64GB Official Mint Condition Smartphone (Factory Unlocked)', brand: 'Apple', model: 'iPhone X', category: 'Mobile', price: 24500, oldPrice: 28000, condition: 'Used', stock: 8, lowStockThreshold: 3, sku: 'LBB-IPX64', warehouseId: 'wh-dhaka-main', vendorId: 'platform', warranty: '১৫ দিনের রিপ্লেসমেন্ট + ১ বছরের সার্ভিস', rating: 4.7, reviewCount: 25, shortDesc: '১০০% জেনুইন ও ওয়াটারপ্রুফ চেকড ইউজড iPhone, Face ID সম্পূর্ণ সচল।', images: ['https://cdn.dummyjson.com/product-images/smartphones/iphone-x/thumbnail.webp'], specs: { Storage: '64GB', Display: '5.8" Super Retina OLED', Camera: 'Dual 12MP', Battery: '89% Health' }, variants: [], usedGrading: { batteryHealth: '89% Original', physicalCondition: 'Scratchless 9.5/10', displayCondition: 'True Tone OLED OK', keyboardCondition: 'Face ID 100% Working', testingReport: '3uTools 100% Green' }, paymentRule: { mode: 'inherit', customAdvancePercent: 13 }, isHot: true, isPopular: false, isFeatured: true, isVisible: true, createdAt: 1730000007000 },
       { id: 'prod-samsung-tab-s8', name: 'Samsung Galaxy Tab S8 Plus 128GB S-Pen Tablet + Keyboard Cover', brand: 'Samsung', model: 'Tab S8 Plus', category: 'Mobile', price: 52000, oldPrice: 59000, condition: 'Used', stock: 5, lowStockThreshold: 2, sku: 'LBB-TABS8', warehouseId: 'wh-dhaka-main', vendorId: 'platform', warranty: '১৫ দিনের রিপ্লেসমেন্ট গ্যারান্টি', rating: 4.8, reviewCount: 16, shortDesc: 'ডিজিটাল নোট, ক্লাস ও গ্রাফিক্স স্কেচিংয়ের জন্য S-Pen সহ প্রিমিয়াম ট্যাব।', images: ['https://cdn.dummyjson.com/product-images/tablets/samsung-galaxy-tab-s8-plus-grey/thumbnail.webp'], specs: { RAM: '8GB', Storage: '128GB', Display: '12.4" 120Hz sAMOLED', Accessories: 'Original S-Pen Included' }, variants: [], usedGrading: null, paymentRule: { mode: 'inherit', customAdvancePercent: 13 }, isHot: false, isPopular: true, isFeatured: true, isVisible: true, createdAt: 1730000006000 },
@@ -276,14 +277,17 @@
     ];
 
     const DEFAULT_BANNERS = [
-      { id: 'ban_1', title: 'সুপার বাজেট কর্পোরেট ল্যাপটপ ফেস্ট', subtitle: 'HP, Lenovo ও Dell ৩২-পয়েন্ট কোয়ালিটি চেক করা ল্যাপটপে সর্বোচ্চ ছাড় + ১ বছরের সার্ভিস ওয়ারেন্টি', imageUrl: 'https://cdn.dummyjson.com/product-images/laptops/apple-macbook-pro-14-inch-space-grey/1.webp', targetLink: '#/category/Laptop', isActive: true, order: 1 },
-      { id: 'ban_2', title: '👑 VIP মেম্বারশিপ কার্ড নিন — সব পণ্যে স্থায়ী ডিসকাউন্ট!', subtitle: 'ফ্রি হোম ডেলিভারি, ০% অ্যাডভান্স Full COD ও অতিরিক্ত ওয়ারেন্টি আনলক করুন', imageUrl: 'https://cdn.dummyjson.com/product-images/laptops/new-dell-xps-13-9300-laptop/1.webp', targetLink: '#/membership', isActive: true, order: 2 }
+      { id: 'ban-1', title: 'সুপার বাজেট কর্পোরেট ল্যাপটপ ফেস্ট', subtitle: 'HP, Lenovo ও Dell ৩২-পয়েন্ট কোয়ালিটি চেক করা ল্যাপটপে সর্বোচ্চ ছাড় + ১ বছরের সার্ভিস ওয়ারেন্টি', imageUrl: 'https://cdn.dummyjson.com/product-images/laptops/apple-macbook-pro-14-inch-space-grey/1.webp', targetLink: '#/category/Laptop', isActive: true, order: 1 },
+      { id: 'ban-2', title: '👑 VIP মেম্বারশিপ কার্ড নিন — সব পণ্যে স্থায়ী ডিসকাউন্ট!', subtitle: 'ফ্রি হোম ডেলিভারি, ০% অ্যাডভান্স Full COD ও অতিরিক্ত ওয়ারেন্টি আনলক করুন', imageUrl: 'https://cdn.dummyjson.com/product-images/laptops/new-dell-xps-13-9300-laptop/1.webp', targetLink: '#/membership', isActive: true, order: 2 }
     ];
 
     const DEFAULT_SECTIONS = [
-      { id: 'sec_hot', sectionKey: 'hot_deals', title: 'হট ডিলস', enabled: true, order: 1, limit: 8 },
-      { id: 'sec_popular', sectionKey: 'popular', title: 'জনপ্রিয় পণ্য', enabled: true, order: 2, limit: 8 },
-      { id: 'sec_featured', sectionKey: 'featured', title: 'বিশেষ নির্বাচিত ল্যাপটপ ও গ্যাজেট', enabled: true, order: 3, limit: 12 }
+      { id: 'sec-flash', sectionKey: 'flash_sale', title: 'ফ্ল্যাশ সেল (Flash Sale)', enabled: true, order: 1, limit: 4 },
+      { id: 'sec-justin', sectionKey: 'just_in', title: 'নতুন এসেছে (Just In)', enabled: true, order: 2, limit: 4 },
+      { id: 'sec-hot', sectionKey: 'hot_deals', title: 'হট ডিলস (Hot Products)', enabled: true, order: 3, limit: 4 },
+      { id: 'sec-popular', sectionKey: 'popular', title: 'জনপ্রিয় পণ্য (Popular)', enabled: true, order: 4, limit: 4 },
+      { id: 'sec-refurb', sectionKey: 'refurbished', title: 'সার্টিফাইড ব্যবহৃত ও রিফার্বিশড', enabled: true, order: 5, limit: 4 },
+      { id: 'sec-featured', sectionKey: 'featured', title: 'বিশেষ নির্বাচিত ল্যাপটপ ও গ্যাজেট', enabled: true, order: 6, limit: 12 }
     ];
 
     const DEFAULT_MYSTERY_BOX = {
@@ -322,8 +326,9 @@
     };
 
     const DEFAULT_COUPONS = [
-      { id: 'LAPTOP500', code: 'LAPTOP500', type: 'flat', value: 500, minSpend: 15000, usageLimit: 100, usedCount: 0, active: true, expiresAt: Date.now() + 86400000 * 90 },
-      { id: 'EID1000', code: 'EID1000', type: 'flat', value: 1000, minSpend: 35000, usageLimit: 50, usedCount: 0, active: true, expiresAt: Date.now() + 86400000 * 90 }
+      { id: 'cpn-laptop500', code: 'LAPTOP500', type: 'flat', value: 500, minSpend: 15000, usageLimit: 100, usedCount: 0, active: true, expiresAt: Date.now() + 86400000 * 90 },
+      { id: 'cpn-eid1000', code: 'EID1000', type: 'flat', value: 1000, minSpend: 35000, usageLimit: 50, usedCount: 0, active: true, expiresAt: Date.now() + 86400000 * 90 },
+      { id: 'cpn-welcome200', code: 'WELCOME200', type: 'flat', value: 200, minSpend: 2000, usageLimit: 1000, usedCount: 0, active: true, expiresAt: Date.now() + 86400000 * 90 }
     ];
 
     const DEFAULT_SETTINGS = {
@@ -581,15 +586,24 @@
       }
     }
 
-    function getItemKey(x) {
-      return x ? (x.orderId || x.ticketId || x.requestId || x.memberId || x.returnId || x.payoutId || x.vendorId || x.ticketNo || x.id || x.code || '') : '';
+    const CATALOG_COLS = new Set(['products','categories','brands','banners','homepageSections','coupons','warehouses']);
+    function stripUndefined(o) { try { return JSON.parse(JSON.stringify(o)); } catch (_) { return o; } }
+    function dedupeBy(list, keyFn) {
+      const m = new Map();
+      (list || []).forEach(it => { const k = keyFn(it); m.set(k ? k : Symbol('x'), it); });
+      return Array.from(m.values());
     }
-    function mergeCollectionArrays(localArr, cloudArr, deletedIds = []) {
+    function getItemKey(x, col) {
+      if (!x) return '';
+      if (col && CATALOG_COLS.has(col)) return x.id || x.code || '';
+      return x.orderId || x.ticketId || x.requestId || x.memberId || x.returnId || x.payoutId || x.vendorId || x.ticketNo || x.id || x.code || '';
+    }
+    function mergeCollectionArrays(localArr, cloudArr, deletedIds = [], col = '') {
       const delSet = new Set(Array.isArray(deletedIds) ? deletedIds : []);
       const map = new Map();
-      (localArr || []).forEach(item => { const k = getItemKey(item); if (k && !delSet.has(k)) map.set(k, item); });
+      (localArr || []).forEach(item => { const k = getItemKey(item, col); if (k && !delSet.has(k)) map.set(k, item); });
       (cloudArr || []).forEach(item => {
-        const k = getItemKey(item);
+        const k = getItemKey(item, col);
         if (!k || delSet.has(k)) return;
         const prev = map.get(k);
         if (!prev || Number(item.updatedAt || item.createdAt || 0) >= Number(prev.updatedAt || prev.createdAt || 0)) {
@@ -600,7 +614,7 @@
     }
 
     function mergeUserCollectionWithDefaults(col, rawList, defaults, settingsObj) {
-      const hidden = new Set(((settingsObj && settingsObj.hiddenDefaults && settingsObj.hiddenDefaults[col]) || []));
+      const hidden = new Set((col === 'products' || col === 'coupons') ? [] : ((settingsObj && settingsObj.hiddenDefaults && settingsObj.hiddenDefaults[col]) || []));
       const deleted = new Set(((settingsObj && settingsObj.deletedIds && settingsObj.deletedIds[col]) || []));
       const map = new Map();
       (defaults || []).forEach(item => {
@@ -695,6 +709,10 @@
       state.sellRequests = db.sellRequests || [];
       state.membershipRequests = (db.membershipRequests || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       state.members = (db.members || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      state.categories = dedupeBy(state.categories, c => String(c.slug || c.nameEn || c.id || '').toLowerCase());
+      state.brands = dedupeBy(state.brands, b => String(b.name || b.id || '').toLowerCase());
+      state.homepageSections = dedupeBy(state.homepageSections, s => s.sectionKey || s.key || s.id);
+      state.coupons = dedupeBy(state.coupons, c => String(c.code || c.id || '').toUpperCase());
     }
 
     let fbDb = null, fbStorage = null;
@@ -765,7 +783,7 @@
                 const list = snap.docs.map(d => ({ ...d.data(), id: d.id }));
                 const db = readLocalSandboxDb();
                 const deletedMap = (db.settings && db.settings.deletedIds) || {};
-                const merged = mergeCollectionArrays(db[c] || [], list, deletedMap[c]);
+                const merged = mergeCollectionArrays(db[c] || [], list, deletedMap[c], c);
                 if (defaultMap[c]) {
                   db[c] = mergeUserCollectionWithDefaults(c, merged, defaultMap[c], db.settings);
                 } else {
@@ -812,7 +830,7 @@
         await writeLocalSandboxDb(db, false);
         applyDbToState(db);
         if (IS_FIREBASE_CONFIGURED && fbDb && !_fbCloudDisabled) {
-          try { await withTimeout(fbDb.collection(col).doc(String(docId)).set(data, { merge: true }), 6000); } catch (_) {}
+          try { await withTimeout(fbDb.collection(col).doc(String(docId)).set(stripUndefined(data), { merge: true }), 6000); } catch (_) {}
         }
       },
       async uploadFile(file, folder = 'uploads') {
@@ -1599,8 +1617,15 @@
         if (Number(mc.maxDiscountAmount || 0) > 0) memberDiscount = Math.min(memberDiscount, Number(mc.maxDiscountAmount));
       }
 
-      let deliveryCharge = division === 'Dhaka' && district.includes('Inside Dhaka') ? Number(payCfg.insideDhakaCharge ?? 80) : Number(payCfg.outsideDhakaCharge ?? 150);
-      if ((activeMember && mc.freeDelivery) || subtotal >= Number(payCfg.freeDeliveryThreshold || 60000) || subtotal === 0) {
+      const insideCharge = Number(state.settings.insideDhakaCharge ?? payCfg.insideDhakaCharge ?? 80);
+      const outsideCharge = Number(state.settings.outsideDhakaCharge ?? payCfg.outsideDhakaCharge ?? 150);
+      let deliveryCharge = division === 'Dhaka' && String(district).includes('Inside Dhaka') ? insideCharge : outsideCharge;
+      const distRates = state.settings.districtRates || {};
+      const distKey = Object.keys(distRates).find(k => k.toLowerCase() !== 'dhaka' && String(district).toLowerCase().includes(k.toLowerCase()));
+      if (distKey && !Number.isNaN(Number(distRates[distKey]))) deliveryCharge = Number(distRates[distKey]);
+      const freeThr = Number(payCfg.freeDeliveryThreshold);
+      const freeByAmount = freeThr > 0 && subtotal >= freeThr;
+      if ((activeMember && mc.freeDelivery) || freeByAmount || subtotal === 0) {
         deliveryCharge = 0;
       }
 
